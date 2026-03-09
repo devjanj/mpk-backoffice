@@ -122,6 +122,9 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
 
             const res = await fetch(`${API_BASE}/api/invoice/upload`, {
                 method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                },
                 body: formData
             })
 
@@ -179,6 +182,9 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
 
             const res = await fetch(`${API_BASE}/api/invoice/save`, {
                 method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                },
                 body: formData
             })
 

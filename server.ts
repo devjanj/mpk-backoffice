@@ -13,7 +13,11 @@ import { appendInvoiceToSheet, appendEmployeeWorkToSheet, updateEmployeeWorkInSh
 import { parseEuropeanNumberHelper } from './src/lib/xml-parser';
 
 const app = express();
-app.use(cors());
+app.use(cors({
+    origin: '*',
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept']
+}));
 app.use(express.json());
 
 // Natively accept massive 50MB payloads bypassing Vercel limits

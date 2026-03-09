@@ -174,6 +174,9 @@ export function AddEmployeeWorkModal({ isOpen, onClose, existingProjectNumbers, 
 
             const res = await fetch(`${API_BASE}/api/employees/work`, {
                 method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                },
                 body: formData
             })
 
