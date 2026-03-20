@@ -1,8 +1,8 @@
 'use client'
 
-import { useActionState, useEffect } from 'react'
+import { useActionState } from 'react'
 import { loginAction } from '@/app/actions/auth'
-import { Loader2, LockKeyhole } from 'lucide-react'
+import { Loader2, LockKeyhole, User } from 'lucide-react'
 import { motion } from 'framer-motion'
 
 export default function LoginPage() {
@@ -33,17 +33,39 @@ export default function LoginPage() {
 
                 <form action={formAction} className="w-full space-y-5">
                     <div className="space-y-2">
-                        <label htmlFor="password" className="text-sm font-medium text-foreground ml-1">
-                            Secure Password
+                        <label htmlFor="username" className="text-sm font-medium text-foreground ml-1">
+                            Username
                         </label>
-                        <input
-                            type="password"
-                            id="password"
-                            name="password"
-                            required
-                            className="w-full bg-background border border-border rounded-xl px-4 py-3 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all placeholder:text-muted-foreground/60"
-                            placeholder="Enter master password..."
-                        />
+                        <div className="relative">
+                            <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/60" />
+                            <input
+                                type="text"
+                                id="username"
+                                name="username"
+                                required
+                                autoComplete="username"
+                                className="w-full bg-background border border-border rounded-xl pl-10 pr-4 py-3 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all placeholder:text-muted-foreground/60"
+                                placeholder="Enter your name..."
+                            />
+                        </div>
+                    </div>
+
+                    <div className="space-y-2">
+                        <label htmlFor="password" className="text-sm font-medium text-foreground ml-1">
+                            Password
+                        </label>
+                        <div className="relative">
+                            <LockKeyhole className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/60" />
+                            <input
+                                type="password"
+                                id="password"
+                                name="password"
+                                required
+                                autoComplete="current-password"
+                                className="w-full bg-background border border-border rounded-xl pl-10 pr-4 py-3 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all placeholder:text-muted-foreground/60"
+                                placeholder="Enter password..."
+                            />
+                        </div>
                     </div>
 
                     {state?.error && (

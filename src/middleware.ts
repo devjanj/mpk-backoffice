@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { getSession } from './lib/session'
 
-const protectedRoutes = ['/', '/projects', '/invoices', '/earnings']
+// Routes that require admin role
+const adminOnlyRoutes = ['/', '/projects', '/invoices', '/earnings']
+
+// Routes accessible by all authenticated users
+const allAuthRoutes = ['/employees']
+
+const protectedRoutes = [...adminOnlyRoutes, ...allAuthRoutes]
 
 export async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl
@@ -15,9 +21,18 @@ export async function middleware(request: NextRequest) {
         const session = await getSession()
 
         if (!session?.authenticated) {
-            const loginUrl = new URL('/login', request.url)
-            // Redirect to login if not authenticated
-            return NextResponse.redirect(loginUrl)
+            return NextResponse.redirect(new URL('/login', request.url))
+        }
+
+        // Role-based gating: employees can only access /employees
+        if (session.role === 'employee') {
+            const isAllowed = allAuthRoutes.some(route =>
+                pathname === route || pathname.startsWith(`${route}/`)
+            )
+
+            if (!isAllowed) {
+                return NextResponse.redirect(new URL('/employees', request.url))
+            }
         }
     }
 
@@ -25,7 +40,9 @@ export async function middleware(request: NextRequest) {
     if (pathname === '/login') {
         const session = await getSession()
         if (session?.authenticated) {
-            return NextResponse.redirect(new URL('/', request.url))
+            // Send employees to /employees, admins to /
+            const destination = session.role === 'employee' ? '/employees' : '/'
+            return NextResponse.redirect(new URL(destination, request.url))
         }
     }
 

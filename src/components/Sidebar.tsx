@@ -5,6 +5,13 @@ import { BarChart3, Euro, FolderKanban, LogOut, FileText, Wallet, Users, Menu, X
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
+import type { UserRole } from '@/lib/session'
+import { logoutAction } from '@/app/actions/auth'
+
+interface SidebarProps {
+    username?: string
+    role?: UserRole
+}
 
 function SidebarItem({ icon, label, href, active = false, onClick }: { icon: React.ReactNode, label: string, href: string, active?: boolean, onClick?: () => void }) {
     return (
@@ -19,19 +26,38 @@ function SidebarItem({ icon, label, href, active = false, onClick }: { icon: Rea
     )
 }
 
-export function Sidebar() {
+export function Sidebar({ username, role }: SidebarProps) {
     const pathname = usePathname()
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
+    const isAdmin = role === 'admin'
+
     const navItems = (
         <nav className="space-y-2">
-            <SidebarItem icon={<BarChart3 />} label="Overview" href="/" active={pathname === '/'} onClick={() => setIsMobileMenuOpen(false)} />
-            <SidebarItem icon={<FolderKanban />} label="Projects" href="/projects" active={pathname === '/projects'} onClick={() => setIsMobileMenuOpen(false)} />
+            {isAdmin && <SidebarItem icon={<BarChart3 />} label="Overview" href="/" active={pathname === '/'} onClick={() => setIsMobileMenuOpen(false)} />}
+            {isAdmin && <SidebarItem icon={<FolderKanban />} label="Projects" href="/projects" active={pathname === '/projects'} onClick={() => setIsMobileMenuOpen(false)} />}
             <SidebarItem icon={<Users />} label="Employees" href="/employees" active={pathname === '/employees'} onClick={() => setIsMobileMenuOpen(false)} />
-            <SidebarItem icon={<FileText />} label="Invoices (Bank + CF)" href="/invoices" active={pathname === '/invoices'} onClick={() => setIsMobileMenuOpen(false)} />
-            <SidebarItem icon={<Wallet />} label="Earnings (CF)" href="/earnings/cf" active={pathname === '/earnings/cf'} onClick={() => setIsMobileMenuOpen(false)} />
-            <SidebarItem icon={<Euro />} label="Earnings (Bank)" href="/earnings/bank" active={pathname === '/earnings/bank'} onClick={() => setIsMobileMenuOpen(false)} />
+            {isAdmin && <SidebarItem icon={<FileText />} label="Invoices (Bank + CF)" href="/invoices" active={pathname === '/invoices'} onClick={() => setIsMobileMenuOpen(false)} />}
+            {isAdmin && <SidebarItem icon={<Wallet />} label="Earnings (CF)" href="/earnings/cf" active={pathname === '/earnings/cf'} onClick={() => setIsMobileMenuOpen(false)} />}
+            {isAdmin && <SidebarItem icon={<Euro />} label="Earnings (Bank)" href="/earnings/bank" active={pathname === '/earnings/bank'} onClick={() => setIsMobileMenuOpen(false)} />}
         </nav>
+    )
+
+    const logoutSection = (
+        <div>
+            {username && (
+                <div className="mb-3 px-3 py-2 bg-muted/50 rounded-xl">
+                    <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70 font-semibold">Logged in as</p>
+                    <p className="text-sm font-bold text-foreground">{username}</p>
+                </div>
+            )}
+            <form action={logoutAction}>
+                <button className="flex items-center gap-3 text-muted-foreground hover:text-red-500 transition-colors py-2 px-3 rounded-xl hover:bg-red-500/10 w-full group">
+                    <LogOut className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
+                    <span className="font-medium">Logout</span>
+                </button>
+            </form>
+        </div>
     )
 
     return (
@@ -48,12 +74,7 @@ export function Sidebar() {
                     {navItems}
                 </div>
 
-                <form action="/login" method="POST">
-                    <button className="flex items-center gap-3 text-muted-foreground hover:text-red-500 transition-colors py-2 px-3 rounded-xl hover:bg-red-500/10 w-full group">
-                        <LogOut className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-                        <span className="font-medium">Logout</span>
-                    </button>
-                </form>
+                {logoutSection}
             </aside>
 
             {/* Mobile Topbar (Visible on Mobile only) */}
@@ -101,12 +122,7 @@ export function Sidebar() {
                         </div>
 
                         <div className="mt-8 pt-8 border-t border-border/50">
-                            <form action="/login" method="POST">
-                                <button className="flex items-center gap-3 text-muted-foreground hover:text-red-500 transition-colors py-3 px-3 rounded-xl hover:bg-red-500/10 w-full group">
-                                    <LogOut className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-                                    <span className="font-medium text-lg">Logout</span>
-                                </button>
-                            </form>
+                            {logoutSection}
                         </div>
                     </motion.div>
                 )}
