@@ -51,6 +51,8 @@ model Lead {
   isNew         Boolean  @default(true) // still carries the site's "Novo" badge
   status        String   @default("NEW") // NEW | INTERESTING | DISMISSED
   detailFetched Boolean  @default(false)
+  aiRelevant    Boolean? // null = not yet classified by the AI triage
+  aiReason      String   @default("")
 
   firstSeenAt   DateTime @default(now())
   lastSeenAt    DateTime @default(now())

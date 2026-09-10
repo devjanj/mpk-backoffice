@@ -18,6 +18,8 @@ type Lead = {
     description: string
     dateLabel: string
     isNew: boolean
+    aiRelevant: boolean | null
+    aiReason: string
     status: string
     firstSeenAt: string
     lastSeenAt: string
@@ -28,7 +30,7 @@ const STALE_MS = 30 * 60 * 1000 // auto-refresh from mojmojster when older than 
 export function LeadsDashboard({ initialLeads, lastSyncIso }: { initialLeads: Lead[], lastSyncIso: string | null }) {
     const router = useRouter()
     const [leads, setLeads] = useState<Lead[]>(initialLeads)
-    const [tab, setTab] = useState<'NEW' | 'INTERESTING' | 'DISMISSED'>('NEW')
+    const [tab, setTab] = useState<'NEW' | 'INTERESTING' | 'FILTERED' | 'DISMISSED'>('NEW')
     const [searchQuery, setSearchQuery] = useState('')
     const [isSyncing, setIsSyncing] = useState(false)
     const [syncMessage, setSyncMessage] = useState<string | null>(null)
@@ -42,7 +44,7 @@ export function LeadsDashboard({ initialLeads, lastSyncIso }: { initialLeads: Le
             const res = await fetch('/api/leads/sync', { method: 'POST' })
             const json = await res.json()
             if (json.success) {
-                setSyncMessage(`Synced: ${json.scanned} inquiries scanned, ${json.created} new`)
+                setSyncMessage(`Synced: ${json.scanned} inquiries scanned, ${json.created} new, ${json.classified} AI-triaged`)
                 router.refresh()
             } else {
                 setSyncMessage(`Sync failed: ${json.error}`)
@@ -82,16 +84,24 @@ export function LeadsDashboard({ initialLeads, lastSyncIso }: { initialLeads: Le
         }
     }
 
+    // AI triage sorts NEW leads into the real list vs the filtered-out pile
+    const inTab = (l: Lead, t: string) => {
+        if (t === 'NEW') return l.status === 'NEW' && l.aiRelevant !== false
+        if (t === 'FILTERED') return l.status === 'NEW' && l.aiRelevant === false
+        return l.status === t
+    }
+
     const counts = useMemo(() => ({
-        NEW: leads.filter(l => l.status === 'NEW').length,
-        INTERESTING: leads.filter(l => l.status === 'INTERESTING').length,
-        DISMISSED: leads.filter(l => l.status === 'DISMISSED').length,
+        NEW: leads.filter(l => inTab(l, 'NEW')).length,
+        INTERESTING: leads.filter(l => inTab(l, 'INTERESTING')).length,
+        FILTERED: leads.filter(l => inTab(l, 'FILTERED')).length,
+        DISMISSED: leads.filter(l => inTab(l, 'DISMISSED')).length,
     }), [leads])
 
     const visible = useMemo(() => {
         const q = searchQuery.toLowerCase()
         return leads
-            .filter(l => l.status === tab)
+            .filter(l => inTab(l, tab))
             .filter(l =>
                 l.title.toLowerCase().includes(q) ||
                 l.location.toLowerCase().includes(q) ||
@@ -138,7 +148,7 @@ export function LeadsDashboard({ initialLeads, lastSyncIso }: { initialLeads: Le
 
             {/* Tabs */}
             <div className="flex p-1 bg-muted rounded-xl w-full md:w-auto md:inline-flex">
-                {([['NEW', 'New'], ['INTERESTING', 'Interesting'], ['DISMISSED', 'Dismissed']] as const).map(([key, label]) => (
+                {([['NEW', 'New'], ['INTERESTING', 'Interesting'], ['FILTERED', 'Filtered out'], ['DISMISSED', 'Dismissed']] as const).map(([key, label]) => (
                     <button
                         key={key}
                         onClick={() => setTab(key)}
@@ -175,6 +185,11 @@ export function LeadsDashboard({ initialLeads, lastSyncIso }: { initialLeads: Le
                                 )}
                             </div>
 
+                            {lead.aiRelevant === false && lead.aiReason && (
+                                <div className="text-xs text-muted-foreground bg-muted/60 border border-border/50 rounded-lg px-3 py-1.5 mb-3 inline-block w-fit">
+                                    AI: {lead.aiReason}
+                                </div>
+                            )}
                             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground mb-3">
                                 {(lead.region || lead.location) && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{lead.region || lead.location}</span>}
                                 {lead.timeframe && <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{lead.timeframe}</span>}

@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma'
+import { classifyPendingLeads } from '@/lib/lead-classifier'
 
 // Scraper for the company's business profile on mojmojster.net.
 // Logs in with the credentials from env, pulls the "Novi projekti" inquiry
@@ -158,6 +159,7 @@ export type SyncResult = {
     created: number
     updated: number
     detailsFetched: number
+    classified: number
 }
 
 // Pulls the current "Novi projekti" list and upserts it into the Lead table.
@@ -234,5 +236,9 @@ export async function syncMojmojsterLeads(maxPages = 3, maxDetails = 25): Promis
         await sleep(350)
     }
 
-    return { scanned: all.length, created, updated, detailsFetched }
+    // AI triage: classify anything not yet judged (runs after details so the
+    // model sees full descriptions for fresh leads)
+    const classified = await classifyPendingLeads()
+
+    return { scanned: all.length, created, updated, detailsFetched, classified }
 }
