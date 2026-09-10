@@ -37,7 +37,8 @@ export function Sidebar({ username, role }: SidebarProps) {
             {isAdmin && <SidebarItem icon={<BarChart3 />} label="Overview" href="/" active={pathname === '/'} onClick={() => setIsMobileMenuOpen(false)} />}
             {isAdmin && <SidebarItem icon={<FolderKanban />} label="Projects" href="/projects" active={pathname === '/projects'} onClick={() => setIsMobileMenuOpen(false)} />}
             {isAdmin && <SidebarItem icon={<Hammer />} label="Leads" href="/leads" active={pathname === '/leads'} onClick={() => setIsMobileMenuOpen(false)} />}
-            <SidebarItem icon={<Users />} label="Employees" href="/employees" active={pathname === '/employees'} onClick={() => setIsMobileMenuOpen(false)} />
+            {/* Employees section hidden for now — restore by uncommenting:
+            <SidebarItem icon={<Users />} label="Employees" href="/employees" active={pathname === '/employees'} onClick={() => setIsMobileMenuOpen(false)} /> */}
             {isAdmin && <SidebarItem icon={<FileText />} label="Invoices (Bank + CF)" href="/invoices" active={pathname === '/invoices'} onClick={() => setIsMobileMenuOpen(false)} />}
             {isAdmin && <SidebarItem icon={<Wallet />} label="Earnings (CF)" href="/earnings/cf" active={pathname === '/earnings/cf'} onClick={() => setIsMobileMenuOpen(false)} />}
             {isAdmin && <SidebarItem icon={<Euro />} label="Earnings (Bank)" href="/earnings/bank" active={pathname === '/earnings/bank'} onClick={() => setIsMobileMenuOpen(false)} />}
