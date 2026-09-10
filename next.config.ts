@@ -6,10 +6,9 @@ const nextConfig: NextConfig = {
       bodySizeLimit: '50mb',
     },
   },
-  // Type and lint checking run locally (npx tsc --noEmit) before deploys;
-  // doing them again inside `next build` OOMs the 2GB droplet.
+  // Type checking runs locally (npx tsc --noEmit) before deploys;
+  // doing it again inside `next build` OOMs the 2GB droplet.
   typescript: { ignoreBuildErrors: true },
-  eslint: { ignoreDuringBuilds: true },
 };
 
 export default nextConfig;
