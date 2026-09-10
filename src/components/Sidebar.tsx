@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { BarChart3, Euro, FolderKanban, LogOut, FileText, Wallet, Users, Menu, X } from 'lucide-react'
+import { BarChart3, Euro, FolderKanban, LogOut, FileText, Wallet, Users, Menu, X, Hammer } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -36,6 +36,7 @@ export function Sidebar({ username, role }: SidebarProps) {
         <nav className="space-y-2">
             {isAdmin && <SidebarItem icon={<BarChart3 />} label="Overview" href="/" active={pathname === '/'} onClick={() => setIsMobileMenuOpen(false)} />}
             {isAdmin && <SidebarItem icon={<FolderKanban />} label="Projects" href="/projects" active={pathname === '/projects'} onClick={() => setIsMobileMenuOpen(false)} />}
+            {isAdmin && <SidebarItem icon={<Hammer />} label="Leads" href="/leads" active={pathname === '/leads'} onClick={() => setIsMobileMenuOpen(false)} />}
             <SidebarItem icon={<Users />} label="Employees" href="/employees" active={pathname === '/employees'} onClick={() => setIsMobileMenuOpen(false)} />
             {isAdmin && <SidebarItem icon={<FileText />} label="Invoices (Bank + CF)" href="/invoices" active={pathname === '/invoices'} onClick={() => setIsMobileMenuOpen(false)} />}
             {isAdmin && <SidebarItem icon={<Wallet />} label="Earnings (CF)" href="/earnings/cf" active={pathname === '/earnings/cf'} onClick={() => setIsMobileMenuOpen(false)} />}

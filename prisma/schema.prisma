@@ -35,6 +35,29 @@ model Transaction {
   @@index([legacyHash])
 }
 
+// Project inquiries scraped from the business profile on mojmojster.net
+model Lead {
+  id            String   @id @default(cuid())
+  externalId    Int      @unique // mojmojster inquiry id
+  title         String
+  customerName  String   @default("")
+  location      String   @default("")
+  region        String   @default("")
+  timeframe     String   @default("")
+  category      String   @default("")
+  projectSize   String   @default("")
+  description   String   @default("")
+  dateLabel     String   @default("") // as shown on the site: "Danes", "Včeraj", ...
+  isNew         Boolean  @default(true) // still carries the site's "Novo" badge
+  status        String   @default("NEW") // NEW | INTERESTING | DISMISSED
+  detailFetched Boolean  @default(false)
+
+  firstSeenAt   DateTime @default(now())
+  lastSeenAt    DateTime @default(now())
+
+  @@index([status, firstSeenAt])
+}
+
 model Invoice {
   id             String   @id @default(cuid())
   source         String   // "BANK" or "CF"

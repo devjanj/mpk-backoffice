@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server'
 import { getSession } from './lib/session'
 
 // Routes that require admin role
-const adminOnlyRoutes = ['/', '/projects', '/invoices', '/earnings']
+const adminOnlyRoutes = ['/', '/projects', '/invoices', '/earnings', '/leads']
 
 // Routes accessible by all authenticated users
 const allAuthRoutes = ['/employees']
