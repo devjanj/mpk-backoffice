@@ -23,7 +23,8 @@ ssh "$SERVER" "set -euo pipefail
     npm ci
     npx prisma db push --skip-generate
     npx prisma generate
-    npm run build
+    # 2GB droplet: node's default heap cap OOMs the Next build, swap backs the larger heap
+    NODE_OPTIONS='--max-old-space-size=2048' npm run build
     systemctl restart mpk-backoffice
     sleep 2
     systemctl is-active mpk-backoffice
