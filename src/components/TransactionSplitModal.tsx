@@ -1,32 +1,45 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { FinanceRow } from '@/lib/google-sheets'
-import { X, Plus, Trash2, Save, ArrowRight, FileText } from 'lucide-react'
+import { X, Plus, Trash2, ArrowRight, FileText, Loader2 } from 'lucide-react'
 import { parseEuropeanNumber } from '@/components/CFCacheManager'
 
+// One window for everything about a transaction: edit its fields (including
+// which ledger it belongs to) and allocate its cost across projects.
 export function TransactionSplitModal({
     transaction,
     existingSplits,
     isOpen,
     onClose,
-    onSave
+    onSave,
+    onSaved
 }: {
     transaction: FinanceRow | null,
     existingSplits: any[],
     isOpen: boolean,
     onClose: () => void,
-    onSave: () => void
+    onSave: () => void,
+    onSaved?: (oldId: string, updated: FinanceRow) => void
 }) {
-    // Array of { projectNumber, amount, note }
+    const router = useRouter()
+    // ── Editable transaction details ──
+    const [source, setSource] = useState<'BANK' | 'CF'>('BANK')
+    const [transactionType, setTransactionType] = useState<'INCOME' | 'OUTCOME'>('OUTCOME')
+    const [date, setDate] = useState('')
+    const [amount, setAmount] = useState('')
+    const [projectNum, setProjectNum] = useState('')
+    const [description, setDescription] = useState('')
+    const [notes, setNotes] = useState('')
+
+    // ── Splits ──
     const [splits, setSplits] = useState<{ projectNumber: string, amount: string, note: string }[]>([])
     const [isSaving, setIsSaving] = useState(false)
+    const [error, setError] = useState<string | null>(null)
 
-    // Calculate total money available to split from the master transaction
-    const maxAmount = parseFloat(transaction?.outcome?.replace(/[^0-9.,-]/g, '').replace(',', '.') || '0') ||
-        parseFloat(transaction?.income?.replace(/[^0-9.,-]/g, '').replace(',', '.') || '0')
-
+    const maxAmount = Math.abs(parseEuropeanNumber(amount)) || 0
     const currentAllocated = splits.reduce((sum, s) => sum + (parseFloat(s.amount.replace(',', '.')) || 0), 0)
     const remaining = maxAmount - currentAllocated
 
@@ -45,18 +58,30 @@ export function TransactionSplitModal({
     // Initialize state when modal opens
     useEffect(() => {
         if (isOpen && transaction) {
+            const income = parseEuropeanNumber(transaction.income)
+            const outcome = parseEuropeanNumber(transaction.outcome)
+            const total = income > 0 ? income : Math.abs(outcome)
+
+            setSource(transaction.source === 'CF' ? 'CF' : 'BANK')
+            setTransactionType(income > 0 ? 'INCOME' : 'OUTCOME')
+            setDate(transaction.date || '')
+            setAmount(total ? String(total) : '')
+            setProjectNum(transaction.projectNumber === '-' ? '' : (transaction.projectNumber || ''))
+            setDescription(transaction.description || '')
+            setNotes(transaction.notes || '')
+            setError(null)
+
             if (existingSplits.length > 0) {
                 setSplits(existingSplits.map(s => ({
                     projectNumber: s.projectNumber,
-                    amount: s.amount.toString(),
+                    amount: Math.abs(s.amount).toString(),
                     note: s.note || ''
                 })))
             } else {
-                // Start with 1 empty split row
-                setSplits([{ projectNumber: '', amount: maxAmount.toString(), note: '' }])
+                setSplits([{ projectNumber: '', amount: total.toString(), note: '' }])
             }
         }
-    }, [isOpen, transaction, existingSplits, maxAmount])
+    }, [isOpen, transaction, existingSplits])
 
     // Prevent background scroll when modal is open
     useEffect(() => {
@@ -82,44 +107,111 @@ export function TransactionSplitModal({
         setSplits(newSplits)
     }
 
+    if (!isOpen || !transaction) return null
+
+    const detailsChanged = (() => {
+        const origIncome = parseEuropeanNumber(transaction.income)
+        const origOutcome = parseEuropeanNumber(transaction.outcome)
+        const origTotal = origIncome > 0 ? origIncome : Math.abs(origOutcome)
+        const origType = origIncome > 0 ? 'INCOME' : 'OUTCOME'
+        const origProject = transaction.projectNumber === '-' ? '' : (transaction.projectNumber || '')
+        const origSource = transaction.source === 'CF' ? 'CF' : 'BANK'
+        return date !== (transaction.date || '')
+            || Math.abs((parseEuropeanNumber(amount) || 0) - origTotal) > 0.005
+            || transactionType !== origType
+            || projectNum !== origProject
+            || description !== (transaction.description || '')
+            || notes !== (transaction.notes || '')
+            || source !== origSource
+    })()
+
     const handleSave = async () => {
-        if (!transaction?.id) return
         if (remaining < -0.01) {
-            alert(`You have allocated €${Math.abs(remaining).toFixed(2)} MORE than the total transaction amount. Please adjust.`)
+            setError(`You have allocated €${Math.abs(remaining).toFixed(2)} MORE than the transaction amount. Please adjust.`)
+            return
+        }
+        if (!date || !description || !maxAmount) {
+            setError('Date, description and a non-zero amount are required.')
             return
         }
 
         setIsSaving(true)
+        setError(null)
         try {
-            // Because we don't have a bulk overwrite API yet, for simplicity, we first need to delete existing
-            // But since the API currently only does POST, we will just blindly append them for now. 
-            // Better DB Sync logic required for production edits.
+            let finalId = transaction.id
+            let updatedRow: FinanceRow = { ...transaction }
 
+            // 1. Save the transaction details if they changed
+            if (detailsChanged) {
+                const res = await fetch('/api/invoice/update', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        id: transaction.id,
+                        source,
+                        date,
+                        projectNumber: projectNum,
+                        description,
+                        transactionType,
+                        amount,
+                        notes,
+                    })
+                })
+                const json = await res.json()
+                if (!json.success || !json.data) {
+                    setError(json.error || 'Failed to save transaction details')
+                    setIsSaving(false)
+                    return
+                }
+                if (json.warning) alert(json.warning)
+                finalId = json.data.id
+                updatedRow = {
+                    id: json.data.id,
+                    source: json.data.source,
+                    month: json.data.month,
+                    projectNumber: json.data.projectNumber || '-',
+                    date: json.data.date,
+                    description: json.data.description,
+                    income: json.data.income,
+                    outcome: json.data.outcome,
+                    currentBalance: transaction.currentBalance,
+                    transactionUrl: transaction.transactionUrl,
+                    notes: json.data.notes,
+                }
+            }
+
+            // 2. Save the project allocations under the (possibly re-keyed) row id
             const validSplits = splits.filter(sp => sp.projectNumber && sp.amount).map(sp => ({
                 projectNumber: sp.projectNumber,
                 amount: parseFloat(sp.amount.replace(',', '.')),
                 note: sp.note
             }))
 
-            if (validSplits.length > 0) {
+            if (validSplits.length > 0 || existingSplits.length > 0) {
                 await fetch('/api/transaction-splits', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        transactionHash: transaction.id,
+                        transactionHash: finalId,
                         splits: validSplits
                     })
                 })
             }
-            onSave() // Trigger parent refresh
+
+            if (detailsChanged) {
+                if (onSaved) onSaved(transaction.id, updatedRow)
+                else router.refresh()
+            }
+            onSave() // refresh splits in the parent
             onClose()
         } catch (e) {
-            alert('Failed to save splits')
+            setError('Failed to save — could not reach the server')
         }
         setIsSaving(false)
     }
 
-    if (!isOpen || !transaction) return null
+    const inputClass = "w-full bg-background border border-border/50 text-foreground text-sm rounded-xl px-3 py-2 outline-none focus:border-primary transition-all"
+    const labelClass = "text-[10px] uppercase font-bold text-muted-foreground ml-1"
 
     return (
         <AnimatePresence>
@@ -137,8 +229,8 @@ export function TransactionSplitModal({
                 >
                     <div className="p-6 border-b border-border/50 flex items-center justify-between bg-muted/20">
                         <div>
-                            <h2 className="text-xl font-bold">Split Transaction Costs</h2>
-                            <p className="text-sm text-muted-foreground mt-1">Allocate this Excel transaction to multiple projects</p>
+                            <h2 className="text-xl font-bold">Transaction</h2>
+                            <p className="text-sm text-muted-foreground mt-1">Edit the details and allocate costs across projects.</p>
                         </div>
                         <button onClick={onClose} className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-full transition-colors">
                             <X className="w-5 h-5" />
@@ -148,30 +240,70 @@ export function TransactionSplitModal({
                     <div className="flex-1 overflow-hidden flex flex-col md:flex-row">
                         <div className={`flex flex-col flex-1 overflow-y-auto ${previewUrl ? 'md:w-1/2 md:border-r border-border/50' : 'w-full'}`}>
                             <div className="p-6 space-y-6 flex-1">
-                                {/* Transaction Context Card */}
-                                <div className="bg-primary/5 border border-primary/20 p-4 rounded-2xl">
-                                    <div className="flex justify-between items-start mb-2">
-                                        <span className="text-sm font-semibold text-primary">{transaction.date}</span>
-                                        <span className="text-lg font-black text-foreground">Total: € {maxAmount.toFixed(2)}</span>
+                                {/* ── Details ── */}
+                                <div className="space-y-4">
+                                    <div className="flex justify-between items-center">
+                                        <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Details</h3>
+                                        <div className="flex p-1 bg-muted rounded-xl">
+                                            <button
+                                                onClick={() => setSource('BANK')}
+                                                className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-all ${source === 'BANK' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                                            >
+                                                Bank (Main)
+                                            </button>
+                                            <button
+                                                onClick={() => setSource('CF')}
+                                                className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-all ${source === 'CF' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                                            >
+                                                CF (Cash)
+                                            </button>
+                                        </div>
                                     </div>
 
-                                    {transaction.projectNumber && transaction.projectNumber !== '-' && (
-                                        <div className="mb-2">
-                                            <span className="bg-primary/10 text-primary px-2 py-1 rounded-md text-xs font-bold whitespace-nowrap">
-                                                Original Projects: {transaction.projectNumber}
-                                            </span>
-                                        </div>
-                                    )}
+                                    <div className="flex p-1 bg-muted rounded-xl w-full">
+                                        <button
+                                            onClick={() => setTransactionType('INCOME')}
+                                            className={`flex-1 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === 'INCOME' ? 'bg-emerald-500/10 text-emerald-700 shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                        >
+                                            Income (+)
+                                        </button>
+                                        <button
+                                            onClick={() => setTransactionType('OUTCOME')}
+                                            className={`flex-1 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === 'OUTCOME' ? 'bg-red-500/10 text-red-600 shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                        >
+                                            Outcome (-)
+                                        </button>
+                                    </div>
 
-                                    <p className="text-foreground font-medium">{transaction.description}</p>
-                                    {transaction.notes && <p className="text-sm text-muted-foreground mt-1">{transaction.notes}</p>}
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div className="space-y-1">
+                                            <label className={labelClass}>Date</label>
+                                            <input value={date} onChange={e => setDate(e.target.value)} placeholder="DD.MM.YYYY" className={inputClass} />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className={labelClass}>Amount (€)</label>
+                                            <input value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" className={inputClass} />
+                                        </div>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className={labelClass}>Project #</label>
+                                        <input value={projectNum} onChange={e => setProjectNum(e.target.value)} placeholder="e.g. 013_KBIZ" className={inputClass} />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className={labelClass}>Description</label>
+                                        <input value={description} onChange={e => setDescription(e.target.value)} className={inputClass} />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className={labelClass}>Note</label>
+                                        <input value={notes} onChange={e => setNotes(e.target.value)} className={inputClass} />
+                                    </div>
                                 </div>
 
-                                {/* Splitting Form */}
-                                <div className="space-y-4">
-                                    <div className="flex justify-between items-center mb-2">
+                                {/* ── Project allocations ── */}
+                                <div className="space-y-4 pt-2 border-t border-border/50">
+                                    <div className="flex justify-between items-center mb-2 pt-4">
                                         <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Project Allocations</h3>
-                                        <div className={`text-sm font-bold px-3 py-1 rounded-full ${remaining === 0 ? 'bg-emerald-500/10 text-emerald-500' : remaining < 0 ? 'bg-red-500/10 text-red-500' : 'bg-primary/10 text-primary'}`}>
+                                        <div className={`text-sm font-bold px-3 py-1 rounded-full ${remaining === 0 ? 'bg-emerald-500/10 text-emerald-700' : remaining < 0 ? 'bg-red-500/10 text-red-500' : 'bg-primary/10 text-primary'}`}>
                                             {remaining === 0 ? 'Perfectly Split' : remaining < 0 ? `Over by €${Math.abs(remaining).toFixed(2)}` : `€${remaining.toFixed(2)} Remaining`}
                                         </div>
                                     </div>
@@ -184,30 +316,30 @@ export function TransactionSplitModal({
                                             className="flex items-center gap-3 bg-muted/30 p-3 rounded-2xl border border-border/50"
                                         >
                                             <div className="flex-1 space-y-1">
-                                                <label className="text-[10px] uppercase font-bold text-muted-foreground ml-1">Project #</label>
+                                                <label className={labelClass}>Project #</label>
                                                 <input
                                                     value={split.projectNumber}
                                                     onChange={(e) => handleUpdateSplit(i, 'projectNumber', e.target.value)}
                                                     placeholder="e.g. 238"
-                                                    className="w-full bg-background border border-border/50 text-foreground text-sm rounded-xl px-3 py-2 outline-none focus:border-primary transition-all"
+                                                    className={inputClass}
                                                 />
                                             </div>
                                             <div className="w-32 space-y-1">
-                                                <label className="text-[10px] uppercase font-bold text-muted-foreground ml-1">Amount (€)</label>
+                                                <label className={labelClass}>Amount (€)</label>
                                                 <input
                                                     value={split.amount}
                                                     onChange={(e) => handleUpdateSplit(i, 'amount', e.target.value)}
                                                     placeholder="0.00"
-                                                    className="w-full bg-background border border-border/50 text-foreground text-sm rounded-xl px-3 py-2 outline-none focus:border-primary transition-all"
+                                                    className={inputClass}
                                                 />
                                             </div>
                                             <div className="flex-1 space-y-1">
-                                                <label className="text-[10px] uppercase font-bold text-muted-foreground ml-1">Note (Optional)</label>
+                                                <label className={labelClass}>Note (Optional)</label>
                                                 <input
                                                     value={split.note}
                                                     onChange={(e) => handleUpdateSplit(i, 'note', e.target.value)}
                                                     placeholder="Material costs..."
-                                                    className="w-full bg-background border border-border/50 text-foreground text-sm rounded-xl px-3 py-2 outline-none focus:border-primary transition-all"
+                                                    className={inputClass}
                                                 />
                                             </div>
                                             <button
@@ -227,22 +359,28 @@ export function TransactionSplitModal({
                                         <Plus className="w-4 h-4" /> Add Split Target
                                     </button>
                                 </div>
+
+                                {error && (
+                                    <div className="text-sm text-red-600 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-2.5">
+                                        {error}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="p-6 border-t border-border/50 bg-muted/10 flex justify-end gap-3 shrink-0">
                                 <button
                                     onClick={onClose}
-                                    className="px-6 py-2.5 rounded-xl font-medium text-muted-foreground hover:bg-muted transition-colors"
+                                    className="px-6 py-2.5 rounded-full font-medium text-muted-foreground hover:bg-muted transition-colors"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     onClick={handleSave}
                                     disabled={isSaving || remaining < 0}
-                                    className="px-6 py-2.5 rounded-xl font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="px-6 py-2.5 rounded-full font-semibold text-sm uppercase tracking-wider bg-primary text-primary-foreground hover:bg-primary/90 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                    {isSaving ? 'Saving map...' : (
-                                        <>Save Database Allocations <ArrowRight className="w-4 h-4" /></>
+                                    {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : (
+                                        <>Save <ArrowRight className="w-4 h-4" /></>
                                     )}
                                 </button>
                             </div>

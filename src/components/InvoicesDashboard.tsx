@@ -2,11 +2,12 @@
 
 import { useState, useMemo, useEffect } from 'react'
 import { FinanceRow } from '@/lib/google-sheets'
-import { FileText, Search, Link as LinkIcon, ChevronLeft, ChevronRight, ArrowUpDown, Split, Trash2, Pencil } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { FileText, Search, Link as LinkIcon, ChevronLeft, ChevronRight, ArrowUpDown, Split, Trash2, Plus } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { parseEuropeanNumber } from '@/components/CFCacheManager'
 import { TransactionSplitModal } from '@/components/TransactionSplitModal'
-import { EditTransactionModal } from '@/components/EditTransactionModal'
+import { AddInvoiceModal } from '@/components/AddInvoiceModal'
 
 // The CF rows shown here are merged from the localStorage cache the dashboard
 // maintains; keep that cache consistent after inline edits and deletes.
@@ -38,7 +39,7 @@ function patchCFCache(oldId: string, updated: FinanceRow | null) {
 }
 
 export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }) {
-    const [combinedData, setCombinedData] = useState<FinanceRow[]>(initialData)
+    const [combinedData, setCombinedData] = useState<FinanceRow[]>(initialData.map(r => ({ ...r, source: r.source || 'BANK' })))
     const [searchQuery, setSearchQuery] = useState('')
     const [currentPage, setCurrentPage] = useState(1)
     const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' }>({ key: 'date', direction: 'desc' })
@@ -48,9 +49,9 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
     // Modal State
     const [selectedTx, setSelectedTx] = useState<FinanceRow | null>(null)
     const [isModalOpen, setIsModalOpen] = useState(false)
-    const [editTx, setEditTx] = useState<FinanceRow | null>(null)
-    const [isEditOpen, setIsEditOpen] = useState(false)
+    const [isAddOpen, setIsAddOpen] = useState(false)
     const [deletingId, setDeletingId] = useState<string | null>(null)
+    const router = useRouter()
 
     const handleDelete = (tx: FinanceRow) => {
         const msg = tx.transactionUrl
@@ -102,6 +103,7 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                 if (Array.isArray(cfAll) && cfAll.length > 0) {
                     const mappedCF: FinanceRow[] = cfAll.map((c: any) => ({
                         id: c.id,
+                        source: 'CF',
                         month: c.month,
                         projectNumber: c.projectNumber || '-',
                         date: c.date,
@@ -117,7 +119,7 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                     setCombinedData(prev => {
                         // Check if CF records are already in there by checking description/date exact matches? 
                         // It's simpler to just replace the whole array state with initial + CF.
-                        return [...initialData, ...mappedCF]
+                        return [...initialData.map(r => ({ ...r, source: r.source || 'BANK' })), ...mappedCF]
                     })
                 }
             }
@@ -189,8 +191,17 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                         className="w-full bg-background border border-border/50 text-foreground text-sm rounded-xl pl-10 pr-4 py-3 outline-none focus:border-primary transition-all shadow-sm"
                     />
                 </div>
-                <div className="text-sm font-medium text-muted-foreground whitespace-nowrap bg-muted/40 px-4 py-2 rounded-xl">
-                    Showing <span className="text-foreground font-bold">{processedData.length}</span> entries
+                <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
+                    <div className="text-sm font-medium text-muted-foreground whitespace-nowrap bg-muted/40 px-4 py-2 rounded-xl">
+                        Showing <span className="text-foreground font-bold">{processedData.length}</span> entries
+                    </div>
+                    <button
+                        onClick={() => setIsAddOpen(true)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity whitespace-nowrap"
+                    >
+                        <Plus className="w-4 h-4" />
+                        Add Invoice
+                    </button>
                 </div>
             </div>
 
@@ -260,17 +271,6 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                                         <td className="px-6 py-4 text-right">
                                             <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                                                 <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation()
-                                                        setEditTx(tx)
-                                                        setIsEditOpen(true)
-                                                    }}
-                                                    className="text-foreground/70 hover:text-foreground bg-muted p-2 rounded-lg inline-flex transition-transform hover:scale-105"
-                                                    title="Edit Transaction"
-                                                >
-                                                    <Pencil className="w-4 h-4" />
-                                                </button>
-                                                <button
                                                     onClick={(e) => { e.stopPropagation(); handleDelete(tx) }}
                                                     disabled={deletingId === tx.id}
                                                     className="text-red-500 hover:text-red-400 bg-red-500/10 p-2 rounded-lg inline-flex transition-transform hover:scale-105 disabled:opacity-50"
@@ -325,17 +325,16 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 onSave={fetchSplits}
-            />
-
-            <EditTransactionModal
-                transaction={editTx}
-                isOpen={isEditOpen}
-                onClose={() => setIsEditOpen(false)}
                 onSaved={(oldId, updated) => {
                     setCombinedData(prev => prev.map(r => r.id === oldId ? updated : r))
                     patchCFCache(oldId, updated)
-                    fetchSplits()
                 }}
+            />
+
+            <AddInvoiceModal
+                isOpen={isAddOpen}
+                onClose={() => { setIsAddOpen(false); router.refresh() }}
+                existingProjectNumbers={Array.from(new Set(combinedData.map(r => r.projectNumber).filter(pn => pn && pn !== '-')))}
             />
         </div >
     )

@@ -55,6 +55,7 @@ export async function findFinanceSheetId(): Promise<string | null> {
 
 export type FinanceRow = {
     id: string;
+    source?: string; // "BANK" | "CF"
     month: string;
     projectNumber: string;
     date: string;
@@ -75,6 +76,7 @@ export async function syncFinanceSheet(): Promise<{ success: boolean; data?: Fin
 
         const data: FinanceRow[] = records.map(r => ({
             id: r.legacyHash,
+            source: 'BANK',
             month: r.monthLabel,
             projectNumber: r.projectNumber,
             date: r.dateStr,

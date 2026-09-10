@@ -99,6 +99,7 @@ export async function insertTransaction(input: NewTransactionInput) {
 }
 
 export type TransactionEditInput = {
+    source?: 'BANK' | 'CF' // omit to keep the row's current ledger
     dateStr: string
     projectNumber: string
     description: string
@@ -117,14 +118,16 @@ export async function updateTransactionByHash(legacyHash: string, edit: Transact
     const date = parseDdMmYyyy(edit.dateStr)
     const newHash = buildLegacyHash(edit.dateStr, edit.description, incomeRaw, outcomeRaw)
 
-    const sortIndex = edit.dateStr === existing.dateStr
+    const source = edit.source || existing.source
+    const sortIndex = edit.dateStr === existing.dateStr && source === existing.source
         ? existing.sortIndex
-        : await computeSortIndex(existing.source, date, existing.id)
+        : await computeSortIndex(source, date, existing.id)
 
     const [updated] = await prisma.$transaction([
         prisma.transaction.update({
             where: { id: existing.id },
             data: {
+                source,
                 sortIndex,
                 dateStr: edit.dateStr,
                 date,

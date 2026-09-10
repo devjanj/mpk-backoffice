@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getSession } from '@/lib/session'
 import { updateTransactionByHash } from '@/lib/transactions'
-import { updateTransactionInSheet } from '@/lib/google-sheets'
+import { updateTransactionInSheet, removeTransactionFromSheet, appendInvoiceToSheet } from '@/lib/google-sheets'
 import { parseEuropeanNumberHelper } from '@/lib/xml-parser'
 import { revalidatePath } from 'next/cache'
 
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
         }
 
         const body = await request.json()
-        const { id, date, projectNumber, description, transactionType, amount, notes } = body
+        const { id, source, date, projectNumber, description, transactionType, amount, notes } = body
 
         if (!id || !date || !description || amount === undefined) {
             return NextResponse.json({ error: 'Missing required fields (id, date, description, amount)' }, { status: 400 })
@@ -32,6 +32,7 @@ export async function POST(request: Request) {
         const signedAmount = transactionType === 'OUTCOME' ? -rawAmount : rawAmount
 
         const result = await updateTransactionByHash(id, {
+            source: source === 'CF' ? 'CF' : source === 'BANK' ? 'BANK' : undefined,
             dateStr: String(date).trim(),
             projectNumber: projectNumber || '',
             description: String(description),
@@ -65,16 +66,30 @@ export async function POST(request: Request) {
         // Mirror the edit into Merged_finance.xlsx
         let sheetWarning: string | null = null
         try {
-            const found = await updateTransactionInSheet(
-                {
-                    source: previous.source,
-                    fileLink: previous.fileLink,
-                    dateStr: previous.dateStr,
-                    description: previous.description,
-                    income: previous.income,
-                    outcome: previous.outcome,
-                },
-                {
+            const previousRef = {
+                source: previous.source,
+                fileLink: previous.fileLink,
+                dateStr: previous.dateStr,
+                description: previous.description,
+                income: previous.income,
+                outcome: previous.outcome,
+            }
+            let found: boolean
+            if (updated.source !== previous.source) {
+                // Ledger changed: remove the row from the old tab, insert it
+                // chronologically into the new one
+                found = await removeTransactionFromSheet(previousRef)
+                await appendInvoiceToSheet({
+                    source: updated.source,
+                    date: updated.dateStr,
+                    projectNumber: updated.projectNumber,
+                    description: updated.description,
+                    shortDescription: updated.notes,
+                    parsedAmount: signedAmount,
+                    driveFileLink: updated.fileLink || null,
+                })
+            } else {
+                found = await updateTransactionInSheet(previousRef, {
                     dateStr: updated.dateStr,
                     monthLabel: updated.monthLabel,
                     projectNumber: updated.projectNumber,
@@ -82,8 +97,8 @@ export async function POST(request: Request) {
                     income: updated.income,
                     outcome: updated.outcome,
                     notes: updated.notes,
-                }
-            )
+                })
+            }
             if (!found) {
                 sheetWarning = 'Updated in the database, but the matching row was not found in Merged_finance.xlsx.'
             }
