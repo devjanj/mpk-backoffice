@@ -1,6 +1,6 @@
 import { syncFinanceSheet } from '@/lib/google-sheets'
 import { InvoicesDashboard } from '@/components/InvoicesDashboard'
-import { FileText } from 'lucide-react'
+import { FileText, Download } from 'lucide-react'
 
 // Allow fresh dynamic building without aggressive Vercel caching
 export const dynamic = 'force-dynamic';
@@ -18,8 +18,15 @@ export default async function InvoicesPage() {
                         <FileText className="w-8 h-8 text-primary" />
                         All Transactions
                     </h1>
-                    <p className="text-muted-foreground">A unified, searchable registry of all financial transactions mapped from Google Sheets and Bank XMLs.</p>
+                    <p className="text-muted-foreground">A unified, searchable registry of all financial transactions.</p>
                 </div>
+                <a
+                    href="/api/export/accountant"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity shrink-0"
+                >
+                    <Download className="w-4 h-4" />
+                    Export for accountant
+                </a>
             </header>
 
             <InvoicesDashboard initialData={data} />

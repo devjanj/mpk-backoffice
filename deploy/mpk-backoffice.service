@@ -1,0 +1,17 @@
+[Unit]
+Description=MPK Backoffice (Next.js)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mpk-backoffice
+ExecStart=/usr/bin/npx next start -p 3002
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+# Secrets live in /opt/mpk-backoffice/.env.local, which Next.js loads itself
+# (systemd EnvironmentFile can't parse the multiline Google private key)
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target

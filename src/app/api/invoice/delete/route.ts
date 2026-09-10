@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { driveClient } from '@/lib/google'
 import { getSession } from '@/lib/session'
 import { removeInvoiceFromSheet } from '@/lib/google-sheets'
+import { deleteTransactionByRef } from '@/lib/transactions'
 import { revalidatePath } from 'next/cache'
 
 export async function POST(request: Request) {
@@ -62,6 +63,17 @@ export async function POST(request: Request) {
             } catch (sheetErr: any) {
                 console.warn(`[Invoice Delete] Failed to remove from Google Sheets:`, sheetErr.message)
             }
+        }
+
+        // Delete the ledger row from Postgres (primary store)
+        try {
+            const removed = await deleteTransactionByRef({
+                driveFileId: targetDriveId,
+                legacyHash: id && id.length === 64 ? id : null
+            })
+            console.log(`[Invoice Delete] Removed ${removed} ledger transaction(s) from database`)
+        } catch (txErr: any) {
+            console.warn(`[Invoice Delete] Failed to delete ledger transaction:`, txErr.message)
         }
 
         // Delete from Postgres if it exists

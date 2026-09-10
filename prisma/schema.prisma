@@ -7,6 +7,34 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Primary finance ledger, imported once from Merged_finance.xlsx and written
+// by the app afterwards. The xlsx on Drive stays as a mirror the app appends to.
+model Transaction {
+  id            String    @id @default(cuid())
+  source        String    // "BANK" or "CF"
+  sortIndex     Float     // preserves sheet row order; chronological inserts use midpoints
+  dateStr       String    // display format exactly as it appeared in the sheet (DD.MM.YYYY)
+  date          DateTime? // parsed date for queries; null when the sheet row had none
+  monthLabel    String    @default("")
+  projectNumber String    @default("")
+  description   String    @default("")
+  income        Float?
+  outcome       Float?
+  incomeRaw     String    @default("") // verbatim sheet strings so display and legacyHash stay stable
+  outcomeRaw    String    @default("")
+  taxAmount     Float?
+  fileLink      String    @default("") // Drive link of the invoice document
+  notes         String    @default("")
+  legacyHash    String    // sha256(dateStr-description-incomeRaw-outcomeRaw); TransactionSplit joins on this
+  sheetSynced   Boolean   @default(true) // false when the append to Merged_finance.xlsx failed
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([source, sortIndex])
+  @@index([legacyHash])
+}
+
 model Invoice {
   id             String   @id @default(cuid())
   source         String   // "BANK" or "CF"

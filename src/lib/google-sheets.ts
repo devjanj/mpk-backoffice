@@ -1,12 +1,10 @@
 'use server'
 
-import { sheetsClient, driveClient } from '@/lib/google'
+import { driveClient } from '@/lib/google'
 import prisma from '@/lib/prisma'
-import * as xlsx from 'xlsx'
 import ExcelJS from 'exceljs'
-import crypto from 'crypto'
 import { Readable } from 'stream'
-import { getLocalXMLTransactions, parseEuropeanNumberHelper, formatEuropeanNumberHelper } from './xml-parser'
+import { parseEuropeanNumberHelper, formatEuropeanNumberHelper } from './xml-parser'
 
 function formatMonthLabel(m: string): string {
     if (!m) return m
@@ -70,101 +68,37 @@ export type FinanceRow = {
 
 export async function syncFinanceSheet(): Promise<{ success: boolean; data?: FinanceRow[]; error?: string }> {
     try {
-        const spreadsheetId = await findFinanceSheetId()
-
-        if (!spreadsheetId) {
-            return { success: false, error: 'Could not find "Merged_finance.xlsx" in the shared Google Drive folder. Please ensure it is shared with the Service Account email.' }
-        }
-
-        // Fetch the raw .xlsx file directly from Google Drive
-        const fileResponse = await driveClient.files.get(
-            { fileId: spreadsheetId, alt: 'media', supportsAllDrives: true },
-            { responseType: 'arraybuffer' }
-        )
-
-        const fileBuffer = Buffer.from(fileResponse.data as any)
-        const workbook = xlsx.read(fileBuffer, { type: 'buffer' })
-        const sheetName = workbook.SheetNames[0]
-        const sheet = workbook.Sheets[sheetName]
-
-        const rows = xlsx.utils.sheet_to_json(sheet, { header: 1 }) as any[]
-        if (!rows || rows.length <= 1) { // Only headers or empty
-            return { success: true, data: [] }
-        }
-
-        // The first row of our array is headers. The rest is raw data.
-        const dataRows = rows.slice(1)
-
-        const parsedData: FinanceRow[] = dataRows.map(row => {
-            const dateStr = String(row[0] || '')
-            let monthLabel = ''
-            if (dateStr) {
-                const parts = dateStr.split('.')
-                // e.g., 05.02.2025 -> 2.25
-                if (parts.length >= 3) {
-                    monthLabel = `${parseInt(parts[1])}.${parts[2].slice(-2)}`
-                }
-            }
-
-            const descriptionStr = String(row[2] || '')
-            const incomeStr = String(row[3] || '')
-            const outcomeStr = String(row[4] || '')
-            const balanceStr = String(row[5] || '')
-
-            // Generate deterministic fingerprint for database mapping. 
-            // We EXPLICITLY ignore the balance column so that if users insert rows chronologically 
-            // and the balance cascades, the ID remains perfectly stable.
-            const rawString = `${dateStr}-${descriptionStr}-${incomeStr}-${outcomeStr}`
-            const hashId = crypto.createHash('sha256').update(rawString).digest('hex')
-
-            return {
-                id: hashId,
-                month: monthLabel,
-                projectNumber: String(row[1] || ''),
-                date: dateStr,
-                description: descriptionStr,
-                income: incomeStr,
-                outcome: outcomeStr,
-                currentBalance: balanceStr,
-                transactionUrl: String(row[6] || ''),
-                notes: String(row[7] || ''),
-            }
+        const records = await prisma.transaction.findMany({
+            where: { source: 'BANK' },
+            orderBy: { sortIndex: 'asc' }
         })
 
-        // Filter out rows that are entirely empty
-        let filteredData = parsedData.filter(row =>
-            row.date !== '' || row.description !== '' || row.income !== '' || row.outcome !== ''
-        )
+        const data: FinanceRow[] = records.map(r => ({
+            id: r.legacyHash,
+            month: r.monthLabel,
+            projectNumber: r.projectNumber,
+            date: r.dateStr,
+            description: r.description,
+            income: r.incomeRaw,
+            outcome: r.outcomeRaw,
+            currentBalance: '',
+            transactionUrl: r.fileLink,
+            notes: r.notes,
+        }))
 
-        // Dynamically calculate missing formulas
-        let runningBalance = 0;
-        for (let i = 0; i < filteredData.length; i++) {
-            const row = filteredData[i];
-
-            const rawCellBalance = parseEuropeanNumberHelper(row.currentBalance);
-            const inc = parseEuropeanNumberHelper(row.income) || 0;
-            const out = parseEuropeanNumberHelper(row.outcome) || 0;
-
-            if (i === 0) {
-                runningBalance = !isNaN(rawCellBalance) && row.currentBalance.trim() !== '' && !row.currentBalance.includes('[object')
-                    ? rawCellBalance
-                    : inc - Math.abs(out);
-            } else {
-                runningBalance = runningBalance + inc - Math.abs(out);
-            }
-
-            // ALWAYS override to the mathematically correct dynamically calculated value!
-            // This prevents the JS loop from snapping back to stale Google Sheet cached values 
-            // on rows situated after a chronologically spliced invoice.
-            row.currentBalance = formatEuropeanNumberHelper(runningBalance);
+        // Running balance is always derived, never stored, so chronological inserts can't corrupt it
+        let runningBalance = 0
+        for (const row of data) {
+            const inc = parseEuropeanNumberHelper(row.income) || 0
+            const out = parseEuropeanNumberHelper(row.outcome) || 0
+            runningBalance = runningBalance + inc - Math.abs(out)
+            row.currentBalance = formatEuropeanNumberHelper(runningBalance)
         }
 
-        console.log(`Successfully parsed ${filteredData.length} total finance records.`)
-
-        return { success: true, data: filteredData }
+        return { success: true, data }
     } catch (error: any) {
-        console.error('Error reading finance sheet:', error)
-        return { success: false, error: error.message || 'Failed to read from Google Sheet' }
+        console.error('Error reading finance transactions from database:', error)
+        return { success: false, error: error.message || 'Failed to read transactions from the database' }
     }
 }
 
@@ -294,102 +228,37 @@ export type CFRow = {
 
 export async function syncCFSheet(): Promise<{ success: boolean; data?: CFRow[]; error?: string }> {
     try {
-        const spreadsheetId = await findFinanceSheetId()
-
-        if (!spreadsheetId) {
-            return { success: false, error: 'Could not find "02_FINANCE_COPY" in the shared Google Drive folder.' }
-        }
-
-        // Fetch the raw .xlsx file directly from Google Drive
-        const fileResponse = await driveClient.files.get(
-            { fileId: spreadsheetId, alt: 'media', supportsAllDrives: true },
-            { responseType: 'arraybuffer' }
-        )
-
-        const fileBuffer = Buffer.from(fileResponse.data as any)
-        const workbook = xlsx.read(fileBuffer, { type: 'buffer' })
-
-        const sheet = workbook.Sheets['CF']
-        if (!sheet) {
-            console.log("CF tab not found in Merged_finance.xlsx. Returning empty array.")
-            return { success: true, data: [] }
-        }
-
-        const rows = xlsx.utils.sheet_to_json(sheet, { header: 1 }) as any[]
-        if (!rows || rows.length <= 1) {
-            return { success: true, data: [] }
-        }
-
-        const dataRows = rows.slice(2)
-
-        const parsedData: CFRow[] = dataRows.map(row => {
-            let dateVal = row[2]
-            let finalDateStr = String(dateVal || '')
-            // Convert Excel serial dates (e.g. 45689)
-            if (typeof dateVal === 'number' && dateVal > 40000) {
-                const date_info = new Date((dateVal - 25569) * 86400 * 1000)
-                finalDateStr = `${date_info.getDate()}.${date_info.getMonth() + 1}.${date_info.getFullYear()}`
-            }
-
-            const descriptionStr = String(row[3] || '')
-            const incomeStr = String(row[4] || '')
-            const outcomeStr = String(row[5] || '')
-            const balanceStr = String(row[6] || '')
-
-            // Generate deterministic fingerprint for database mapping
-            // EXCLUDE balance so chronological inserts don't orphan database splits
-            const rawString = `${finalDateStr}-${descriptionStr}-${incomeStr}-${outcomeStr}`
-            const hashId = crypto.createHash('sha256').update(rawString).digest('hex')
-
-            return {
-                id: hashId,
-                month: String(row[0] || ''),
-                projectNumber: String(row[1] || ''),
-                date: finalDateStr,
-                description: descriptionStr,
-                income: incomeStr,
-                outcome: outcomeStr,
-                currentBalance: balanceStr,
-                invoiceUrl: String(row[7] || ''),
-                note: String(row[8] || ''),
-            }
+        const records = await prisma.transaction.findMany({
+            where: { source: 'CF' },
+            orderBy: { sortIndex: 'asc' }
         })
 
-        // Filter out completely empty rows or repeated table headers
-        const filteredData = parsedData.filter(row =>
-            (row.date !== '' || row.description !== '' || row.income !== '' || row.outcome !== '') &&
-            row.date.toLowerCase() !== 'date' &&
-            row.date.toLowerCase() !== 'datum' &&
-            row.month.toLowerCase() !== 'mesec' &&
-            row.description.toLowerCase() !== 'description'
-        )
+        const data: CFRow[] = records.map(r => ({
+            id: r.legacyHash,
+            month: r.monthLabel,
+            projectNumber: r.projectNumber,
+            date: r.dateStr,
+            description: r.description,
+            income: r.incomeRaw,
+            outcome: r.outcomeRaw,
+            currentBalance: '',
+            invoiceUrl: r.fileLink,
+            note: r.notes,
+        }))
 
-        let runningBalance = 0;
-        for (let i = 0; i < filteredData.length; i++) {
-            const row = filteredData[i];
-
-            const rawCellBalance = parseEuropeanNumberHelper(row.currentBalance);
-            const inc = parseEuropeanNumberHelper(row.income) || 0;
-            const out = parseEuropeanNumberHelper(row.outcome) || 0;
-
-            if (i === 0) {
-                runningBalance = !isNaN(rawCellBalance) && row.currentBalance.trim() !== '' && !row.currentBalance.includes('[object')
-                    ? rawCellBalance
-                    : inc - Math.abs(out);
-            } else {
-                runningBalance = runningBalance + inc - Math.abs(out);
-            }
-
-            // ALWAYS override to the mathematically correct dynamically calculated value!
-            // This prevents the JS loop from snapping back to stale Google Sheet cached values 
-            // on rows situated after a chronologically spliced invoice.
-            row.currentBalance = formatEuropeanNumberHelper(runningBalance);
+        // Running balance is always derived, never stored, so chronological inserts can't corrupt it
+        let runningBalance = 0
+        for (const row of data) {
+            const inc = parseEuropeanNumberHelper(row.income) || 0
+            const out = parseEuropeanNumberHelper(row.outcome) || 0
+            runningBalance = runningBalance + inc - Math.abs(out)
+            row.currentBalance = formatEuropeanNumberHelper(runningBalance)
         }
 
-        return { success: true, data: filteredData }
+        return { success: true, data }
     } catch (error: any) {
-        console.error('Error reading CF sheet:', error)
-        return { success: false, error: error.message || 'Failed to read CF from Google Sheet' }
+        console.error('Error reading CF transactions from database:', error)
+        return { success: false, error: error.message || 'Failed to read CF transactions from the database' }
     }
 }
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { driveClient } from '@/lib/google'
 import { appendInvoiceToSheet } from '@/lib/google-sheets'
+import { insertTransaction, markTransactionSheetSynced } from '@/lib/transactions'
 import { Readable } from 'stream'
 import { parseEuropeanNumberHelper } from '@/lib/xml-parser'
 
@@ -112,8 +113,19 @@ export async function POST(req: Request) {
             }
         }
 
-        // 3. Save Structured Data to PostgreSQL
-        console.log(`[Invoice Save] Writing unified record to PostgreSQL Prisma -> ${source}`)
+        // 3. Save to PostgreSQL — the ledger row (primary store) plus the Invoice file record
+        console.log(`[Invoice Save] Writing ledger transaction to PostgreSQL -> ${source}`)
+        const transactionRecord = await insertTransaction({
+            source: source === 'CF' ? 'CF' : 'BANK',
+            dateStr: date || '',
+            projectNumber: projectNumber || '',
+            description,
+            amount: parsedAmount,
+            taxAmount: parsedTax,
+            fileLink: driveFileLink || '',
+            notes: shortDescription || ''
+        })
+
         const invoiceRecord = await prisma.invoice.create({
             data: {
                 source: source,
@@ -128,7 +140,8 @@ export async function POST(req: Request) {
             }
         })
 
-        // 4. Append to Excel
+        // 4. Mirror the row into Merged_finance.xlsx on Drive (master file the user keeps)
+        let sheetWarning: string | null = null
         try {
             await appendInvoiceToSheet({
                 source,
@@ -139,13 +152,18 @@ export async function POST(req: Request) {
                 parsedAmount,
                 driveFileLink: driveFileLink || null
             })
-            console.log(`[Invoice Save] Appended to Google Sheets -> ${source}`)
-        } catch (excelErr) {
-            console.error("[Invoice Save] Excel Append failed:", excelErr)
-            // Continue processing and return success since DB & Drive succeeded
+            console.log(`[Invoice Save] Appended to Merged_finance.xlsx -> ${source}`)
+        } catch (excelErr: any) {
+            console.error("[Invoice Save] Excel append failed:", excelErr)
+            sheetWarning = 'Saved to the database, but appending to Merged_finance.xlsx failed — the row is flagged for re-sync.'
+            try {
+                await markTransactionSheetSynced(transactionRecord.id, false)
+            } catch (flagErr) {
+                console.error("[Invoice Save] Could not flag transaction as unsynced:", flagErr)
+            }
         }
 
-        return NextResponse.json({ success: true, data: invoiceRecord })
+        return NextResponse.json({ success: true, data: invoiceRecord, warning: sheetWarning })
 
     } catch (error: any) {
         console.error('[Invoice Save] Fatal Error:', error)

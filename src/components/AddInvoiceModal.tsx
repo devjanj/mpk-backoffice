@@ -11,12 +11,11 @@ interface AddInvoiceModalProps {
 }
 
 export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }: AddInvoiceModalProps) {
-    const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
-
     const [file, setFile] = useState<File | null>(null)
     const [previewUrl, setPreviewUrl] = useState<string | null>(null)
     const [isProcessing, setIsProcessing] = useState(false)
     const [scanComplete, setScanComplete] = useState(false)
+    const [ocrError, setOcrError] = useState<string | null>(null)
     const [uploadProgress, setUploadProgress] = useState(0)
 
     // Invoice Form Fields
@@ -111,16 +110,17 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
         const url = URL.createObjectURL(finalFile)
         setPreviewUrl(url)
 
-        // Execute True AI Processing OCR
+        // Execute AI extraction
         setIsProcessing(true)
         setScanComplete(false)
+        setOcrError(null)
         setUploadProgress(0)
 
         try {
             const formData = new FormData()
             formData.append('file', finalFile)
 
-            const res = await fetch(`${API_BASE}/api/invoice/upload`, {
+            const res = await fetch('/api/invoice/upload', {
                 method: 'POST',
                 headers: {
                     'Accept': 'application/json',
@@ -137,9 +137,11 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
                 if (json.data.description) setDescription(String(json.data.description))
             } else {
                 console.error("OCR Extraction Issue:", json.error)
+                setOcrError(json.error || 'Extraction failed — fill the fields in manually.')
             }
         } catch (error) {
             console.error("Failed to process OCR on file stream:", error)
+            setOcrError('Could not reach the extraction service — fill the fields in manually.')
         } finally {
             setIsProcessing(false)
             setScanComplete(true)
@@ -151,6 +153,7 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
         if (previewUrl) URL.revokeObjectURL(previewUrl)
         setPreviewUrl(null)
         setScanComplete(false)
+        setOcrError(null)
         setDate('')
         setAmount('')
         setTax('')
@@ -180,7 +183,7 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
 
             setUploadProgress(50) // Simulating intermediate progress
 
-            const res = await fetch(`${API_BASE}/api/invoice/save`, {
+            const res = await fetch('/api/invoice/save', {
                 method: 'POST',
                 headers: {
                     'Accept': 'application/json',
@@ -192,6 +195,7 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
 
             if (json.success) {
                 setUploadProgress(100)
+                if (json.warning) alert(json.warning)
                 setTimeout(() => {
                     onClose()
                     clearFile()
@@ -295,7 +299,7 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
                                 <h3 className="font-semibold text-lg flex items-center gap-2">
                                     Transaction Data
                                     {isProcessing && <Loader2 className="w-4 h-4 animate-spin text-primary" />}
-                                    {scanComplete && <CheckCircle2 className="w-4 h-4 text-green-500" />}
+                                    {scanComplete && !ocrError && <CheckCircle2 className="w-4 h-4 text-green-500" />}
                                 </h3>
                                 {/* Source Toggle */}
                                 <div className="flex p-1 bg-muted rounded-xl">
@@ -332,6 +336,12 @@ export function AddInvoiceModal({ isOpen, onClose, existingProjectNumbers = [] }
                                     Outcome (-)
                                 </button>
                             </div>
+
+                            {ocrError && (
+                                <div className="text-sm text-red-600 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-2.5">
+                                    {ocrError}
+                                </div>
+                            )}
                         </div>
 
                         <div className="space-y-4">

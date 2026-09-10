@@ -38,9 +38,6 @@
   ],
   "exclude": [
     "node_modules",
-    "droplet-setup.ts",
-    "server.ts",
-    "scripts",
-    "test-*.ts"
+    "scripts"
   ]
 }

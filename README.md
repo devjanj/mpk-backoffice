@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MPK Backoffice
 
-## Getting Started
+Internal backoffice for Mizarstvo Pravi Kot: project finances, invoices with AI extraction, and employee work tracking.
 
-First, run the development server:
+## Architecture
+
+- **Next.js 16** (App Router) — UI and all API routes, self-hosted on the VPS behind nginx at `backoffice.mizarstvo-pravikot.si`
+- **PostgreSQL 16** (local on the VPS) via **Prisma** — primary data store. The `Transaction` table is the finance ledger (sources `BANK` and `CF`); running balances are always derived, never stored
+- **Google Drive** — file archive. Invoice documents are uploaded to the shared Drive; `Merged_finance.xlsx` remains a mirror the app appends new invoice rows to (`sheetSynced` flags rows where that append failed)
+- **Claude API** (`claude-opus-5`) — invoice OCR/extraction with structured outputs (`/api/invoice/upload`)
+- `/api/export/accountant` generates a clean spreadsheet (Banka / CF / Zaposleni tabs) straight from the database
+
+## Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Environment lives in `.env.local` (never committed): `DATABASE_URL`, `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY`, `GOOGLE_SHEET_ID`, `GOOGLE_DRIVE_FOLDER_ID`, `ANTHROPIC_API_KEY`, `SESSION_SECRET`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deployment
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run deploy
+```
 
-## Learn More
+Syncs the tree to the VPS (`/opt/mpk-backoffice`), installs, applies the Prisma schema, builds, and restarts the `mpk-backoffice` systemd service (port 3002, proxied by nginx). Unit and nginx config templates are in `deploy/`.
 
-To learn more about Next.js, take a look at the following resources:
+## Data import / re-sync
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm run import-finance         # reload the Transaction table from Merged_finance.xlsx
+npx tsx scripts/import-finance.ts --dry-run
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Import wipes and reloads the `BANK`/`CF` sources. Row identity (`legacyHash`) replicates the historical sheet-row hash so `TransactionSplit` references keep resolving.
