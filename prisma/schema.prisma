@@ -60,6 +60,22 @@ model Lead {
   @@index([status, firstSeenAt])
 }
 
+// AI-drafted offer (ponudba) for a scraped lead, editable before PDF export
+model Offer {
+  id             String   @id @default(cuid())
+  leadId         String   @unique
+  offerNumber    String   // e.g. "2026-019"
+  offerDate      String   // display format DD.MM.YYYY
+  customerName   String   @default("")
+  customerLines  String   @default("") // address lines under the name
+  intro          String   @default("")
+  items          Json     // [{ title, subs: [{ desc, price }] }]
+  discountPct    Float    @default(0)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
 model Invoice {
   id             String   @id @default(cuid())
   source         String   // "BANK" or "CF"

@@ -3,7 +3,8 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, Star, X, RefreshCw, MapPin, Clock, Ruler, ExternalLink, Undo2 } from 'lucide-react'
+import Link from 'next/link'
+import { Search, Star, X, RefreshCw, MapPin, Clock, Ruler, ExternalLink, Undo2, FileText } from 'lucide-react'
 
 type Lead = {
     id: string
@@ -206,6 +207,12 @@ export function LeadsDashboard({ initialLeads, lastSyncIso }: { initialLeads: Le
                             )}
 
                             <div className="flex items-center gap-2 mt-auto pt-2">
+                                <Link
+                                    href={`/leads/offer/${lead.id}`}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+                                >
+                                    <FileText className="w-3.5 h-3.5" /> Draft offer
+                                </Link>
                                 {lead.status !== 'INTERESTING' && (
                                     <button
                                         onClick={() => setStatus(lead, 'INTERESTING')}
