@@ -2,10 +2,40 @@
 
 import { useState, useMemo, useEffect } from 'react'
 import { FinanceRow } from '@/lib/google-sheets'
-import { FileText, Search, Link as LinkIcon, ChevronLeft, ChevronRight, ArrowUpDown, Split, Trash2 } from 'lucide-react'
+import { FileText, Search, Link as LinkIcon, ChevronLeft, ChevronRight, ArrowUpDown, Split, Trash2, Pencil } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { parseEuropeanNumber } from '@/components/CFCacheManager'
 import { TransactionSplitModal } from '@/components/TransactionSplitModal'
+import { EditTransactionModal } from '@/components/EditTransactionModal'
+
+// The CF rows shown here are merged from the localStorage cache the dashboard
+// maintains; keep that cache consistent after inline edits and deletes.
+function patchCFCache(oldId: string, updated: FinanceRow | null) {
+    try {
+        const cfAllStr = localStorage.getItem('cf_all_data')
+        if (!cfAllStr) return
+        let cfAll = JSON.parse(cfAllStr)
+        if (!Array.isArray(cfAll)) return
+        if (updated === null) {
+            cfAll = cfAll.filter((c: any) => c.id !== oldId)
+        } else {
+            cfAll = cfAll.map((c: any) => c.id === oldId ? {
+                ...c,
+                id: updated.id,
+                month: updated.month,
+                projectNumber: updated.projectNumber,
+                date: updated.date,
+                description: updated.description,
+                income: updated.income,
+                outcome: updated.outcome,
+                note: updated.notes,
+            } : c)
+        }
+        localStorage.setItem('cf_all_data', JSON.stringify(cfAll))
+    } catch (e) {
+        console.error('Failed to patch CF cache', e)
+    }
+}
 
 export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }) {
     const [combinedData, setCombinedData] = useState<FinanceRow[]>(initialData)
@@ -18,6 +48,32 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
     // Modal State
     const [selectedTx, setSelectedTx] = useState<FinanceRow | null>(null)
     const [isModalOpen, setIsModalOpen] = useState(false)
+    const [editTx, setEditTx] = useState<FinanceRow | null>(null)
+    const [isEditOpen, setIsEditOpen] = useState(false)
+    const [deletingId, setDeletingId] = useState<string | null>(null)
+
+    const handleDelete = (tx: FinanceRow) => {
+        const msg = tx.transactionUrl
+            ? 'Delete this transaction? The row is removed from the database and Merged_finance.xlsx, and the document is deleted from Google Drive.'
+            : 'Delete this transaction? The row is removed from the database and Merged_finance.xlsx.'
+        if (!confirm(msg)) return
+
+        setDeletingId(tx.id)
+        fetch('/api/invoice/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: tx.id, transactionUrl: tx.transactionUrl })
+        }).then(res => res.json()).then(data => {
+            if (data.success) {
+                if (data.warning) alert(data.warning)
+                setCombinedData(prev => prev.filter(r => r.id !== tx.id))
+                patchCFCache(tx.id, null)
+                fetchSplits()
+            } else {
+                alert(data.error || 'Failed to delete')
+            }
+        }).catch(() => alert('Failed to delete')).finally(() => setDeletingId(null))
+    }
 
     const itemsPerPage = 20
 
@@ -202,32 +258,26 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                                         <td className="px-6 py-4 text-red-500 font-medium whitespace-nowrap">{tx.outcome || '-'}</td>
                                         <td className="px-6 py-4 max-w-[150px] truncate" title={tx.notes}>{tx.notes || '-'}</td>
                                         <td className="px-6 py-4 text-right">
-                                            <div className="flex items-center justify-end gap-3" onClick={(e) => e.stopPropagation()}>
-                                                {/* If it has a transactionUrl, it's likely an uploaded file we can delete if it's from the DB */}
-                                                {tx.transactionUrl && tx.id && tx.id.length < 64 && (
-                                                    <button
-                                                        onClick={(e) => {
-                                                            e.stopPropagation()
-                                                            if (confirm('Are you sure you want to delete this invoice? This will remove the document from Google Drive.')) {
-                                                                fetch('/api/invoice/delete', {
-                                                                    method: 'POST',
-                                                                    headers: { 'Content-Type': 'application/json' },
-                                                                    body: JSON.stringify({ id: tx.id, transactionUrl: tx.transactionUrl })
-                                                                }).then(res => res.json()).then(data => {
-                                                                    if (data.success) {
-                                                                        setCombinedData(prev => prev.filter(r => r.id !== tx.id))
-                                                                    } else {
-                                                                        alert(data.error || 'Failed to delete')
-                                                                    }
-                                                                }).catch(() => alert('Failed to delete'))
-                                                            }
-                                                        }}
-                                                        className="text-red-500 hover:text-red-400 bg-red-500/10 p-2 rounded-lg inline-flex transition-transform hover:scale-105"
-                                                        title="Delete Invoice"
-                                                    >
-                                                        <Trash2 className="w-4 h-4" />
-                                                    </button>
-                                                )}
+                                            <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation()
+                                                        setEditTx(tx)
+                                                        setIsEditOpen(true)
+                                                    }}
+                                                    className="text-foreground/70 hover:text-foreground bg-muted p-2 rounded-lg inline-flex transition-transform hover:scale-105"
+                                                    title="Edit Transaction"
+                                                >
+                                                    <Pencil className="w-4 h-4" />
+                                                </button>
+                                                <button
+                                                    onClick={(e) => { e.stopPropagation(); handleDelete(tx) }}
+                                                    disabled={deletingId === tx.id}
+                                                    className="text-red-500 hover:text-red-400 bg-red-500/10 p-2 rounded-lg inline-flex transition-transform hover:scale-105 disabled:opacity-50"
+                                                    title="Delete Transaction"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
                                                 {tx.transactionUrl ? (
                                                     <a href={tx.transactionUrl} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 bg-primary/10 p-2 rounded-lg inline-flex transition-transform flex items-center gap-1 hover:scale-105" title="View Document">
                                                         Link <LinkIcon className="w-3 h-3" />
@@ -275,6 +325,17 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 onSave={fetchSplits}
+            />
+
+            <EditTransactionModal
+                transaction={editTx}
+                isOpen={isEditOpen}
+                onClose={() => setIsEditOpen(false)}
+                onSaved={(oldId, updated) => {
+                    setCombinedData(prev => prev.map(r => r.id === oldId ? updated : r))
+                    patchCFCache(oldId, updated)
+                    fetchSplits()
+                }}
             />
         </div >
     )

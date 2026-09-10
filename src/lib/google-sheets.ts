@@ -542,6 +542,141 @@ export async function appendInvoiceToSheet(invoice: {
     })
 }
 
+// ── Mirror maintenance: locate a ledger row inside Merged_finance.xlsx ────────
+// Bank tab: A=date B=project C=desc D=income E=outcome F=balance G=link H=note
+// CF tab:   A=month B=project C=date D=desc E=income F=outcome G=balance H=link I=note
+
+type SheetRowRef = {
+    source: string
+    fileLink?: string | null
+    dateStr: string
+    description: string
+    income?: number | null
+    outcome?: number | null
+}
+
+function cellDateTimestamp(value: any): number {
+    if (value instanceof Date) return new Date(value.getFullYear(), value.getMonth(), value.getDate()).valueOf()
+    const parts = String(value || '').trim().split('.')
+    if (parts.length === 3) return new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])).valueOf()
+    return 0
+}
+
+function cellNumber(value: any): number {
+    if (typeof value === 'number') return value
+    if (value && typeof value === 'object' && 'result' in value) return Number(value.result) || 0
+    return parseEuropeanNumberHelper(String(value ?? ''))
+}
+
+function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef): number {
+    const isCF = rec.source === 'CF'
+    const dateCol = isCF ? 3 : 1
+    const descCol = isCF ? 4 : 3
+    const incomeCol = isCF ? 5 : 4
+    const outcomeCol = isCF ? 6 : 5
+    const linkCol = isCF ? 8 : 7
+
+    // Prefer the unambiguous Drive-link match
+    if (rec.fileLink) {
+        for (let i = sheet.rowCount; i >= 1; i--) {
+            const link = String(sheet.getRow(i).getCell(linkCol).value || '').trim()
+            if (link && (link === rec.fileLink || rec.fileLink.includes(link) || link.includes(rec.fileLink))) return i
+        }
+    }
+
+    // Fall back to matching the row's content
+    const wantDate = cellDateTimestamp(rec.dateStr)
+    const wantIncome = rec.income ?? 0
+    const wantOutcome = Math.abs(rec.outcome ?? 0)
+    for (let i = sheet.rowCount; i >= 1; i--) {
+        const row = sheet.getRow(i)
+        if (String(row.getCell(descCol).value || '').trim() !== rec.description.trim()) continue
+        if (cellDateTimestamp(row.getCell(dateCol).value) !== wantDate) continue
+        if (Math.abs(cellNumber(row.getCell(incomeCol).value) - wantIncome) > 0.005) continue
+        if (Math.abs(Math.abs(cellNumber(row.getCell(outcomeCol).value)) - wantOutcome) > 0.005) continue
+        return i
+    }
+    return -1
+}
+
+async function loadWorkbookAndSheet(source: string): Promise<{ workbook: ExcelJS.Workbook, sheet: ExcelJS.Worksheet, spreadsheetId: string } | null> {
+    const spreadsheetId = await findFinanceSheetId()
+    if (!spreadsheetId) return null
+
+    const fileResponse = await driveClient.files.get(
+        { fileId: spreadsheetId, alt: 'media', supportsAllDrives: true },
+        { responseType: 'arraybuffer' }
+    )
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(fileResponse.data as ArrayBuffer)
+    const sheet = source === 'CF' ? workbook.getWorksheet('CF') : workbook.worksheets[0]
+    if (!sheet) return null
+    return { workbook, sheet, spreadsheetId }
+}
+
+async function saveWorkbook(workbook: ExcelJS.Workbook, spreadsheetId: string) {
+    const newBuffer = await workbook.xlsx.writeBuffer()
+    const stream = new Readable()
+    stream.push(Buffer.from(newBuffer))
+    stream.push(null)
+    await driveClient.files.update({
+        fileId: spreadsheetId,
+        media: {
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            body: stream
+        },
+        supportsAllDrives: true
+    })
+}
+
+// Rewrites a ledger row's cells in place (the row keeps its position; balance
+// formula cells are left untouched so Excel recalculates them itself).
+export async function updateTransactionInSheet(previous: SheetRowRef, updated: {
+    dateStr: string, monthLabel: string, projectNumber: string, description: string,
+    income: number | null, outcome: number | null, notes: string
+}): Promise<boolean> {
+    const loaded = await loadWorkbookAndSheet(previous.source)
+    if (!loaded) throw new Error('Could not open Merged_finance.xlsx')
+
+    const rowIndex = findSheetRow(loaded.sheet, previous)
+    if (rowIndex === -1) return false
+
+    const isCF = previous.source === 'CF'
+    const row = loaded.sheet.getRow(rowIndex)
+    if (isCF) {
+        row.getCell(1).value = updated.monthLabel
+        row.getCell(2).value = updated.projectNumber || ''
+        row.getCell(3).value = updated.dateStr
+        row.getCell(4).value = updated.description
+        row.getCell(5).value = updated.income
+        row.getCell(6).value = updated.outcome
+        row.getCell(9).value = updated.notes || ''
+    } else {
+        row.getCell(1).value = updated.dateStr
+        row.getCell(2).value = updated.projectNumber || ''
+        row.getCell(3).value = updated.description
+        row.getCell(4).value = updated.income
+        row.getCell(5).value = updated.outcome
+        row.getCell(8).value = updated.notes || ''
+    }
+
+    await saveWorkbook(loaded.workbook, loaded.spreadsheetId)
+    return true
+}
+
+// Removes a ledger row from the mirror, matching by Drive link or row content.
+export async function removeTransactionFromSheet(rec: SheetRowRef): Promise<boolean> {
+    const loaded = await loadWorkbookAndSheet(rec.source)
+    if (!loaded) throw new Error('Could not open Merged_finance.xlsx')
+
+    const rowIndex = findSheetRow(loaded.sheet, rec)
+    if (rowIndex === -1) return false
+
+    loaded.sheet.spliceRows(rowIndex, 1)
+    await saveWorkbook(loaded.workbook, loaded.spreadsheetId)
+    return true
+}
+
 export async function removeInvoiceFromSheet(driveFileId: string) {
     const spreadsheetId = await findFinanceSheetId()
 
