@@ -10,7 +10,7 @@ interface EmployeeAnalyticsProps {
     data: EmployeeWork[]
 }
 
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316']
+const COLORS = ['#fc5a11', '#0f0f0f', '#a9c96a', '#c7b299', '#f2a07b', '#8a8178', '#e0b84c', '#5f8d63']
 
 export function EmployeeAnalytics({ data }: EmployeeAnalyticsProps) {
 
@@ -124,8 +124,8 @@ export function EmployeeAnalytics({ data }: EmployeeAnalyticsProps) {
                                     formatter={(value: any, name: any) => [name === 'cost' ? formatCurrency(value) : `${value.toFixed(1)} h`, name === 'cost' ? 'Total Payout' : 'Hours Walked']}
                                 />
                                 <Legend verticalAlign="top" height={36} />
-                                <Bar dataKey="hours" name="Total Hours" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={60} />
-                                <Bar dataKey="cost" name="Payroll Cost (€)" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={60} />
+                                <Bar dataKey="hours" name="Total Hours" fill="#fc5a11" radius={[4, 4, 0, 0]} maxBarSize={60} />
+                                <Bar dataKey="cost" name="Payroll Cost (€)" fill="#0f0f0f" radius={[4, 4, 0, 0]} maxBarSize={60} />
                             </BarChart>
                         </ResponsiveContainer>
                     </div>

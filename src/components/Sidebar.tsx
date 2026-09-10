@@ -66,10 +66,14 @@ export function Sidebar({ username, role }: SidebarProps) {
             <aside className="w-64 border-r border-border/50 bg-card/30 backdrop-blur-md flex-col justify-between hidden md:flex p-6 min-h-screen sticky top-0">
                 <div>
                     <div className="flex items-center gap-3 mb-10">
-                        <div className="w-10 h-10 bg-primary/20 text-primary rounded-xl flex items-center justify-center">
-                            <FolderKanban className="w-6 h-6" />
+                        <svg viewBox="0 0 32 32" className="w-9 h-9 text-primary shrink-0" aria-hidden="true">
+                            <path d="M5 27 L27 27 L5 5 Z" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+                            <rect x="5" y="21" width="6" height="6" fill="currentColor" />
+                        </svg>
+                        <div className="leading-tight">
+                            <p className="text-[10px] uppercase tracking-[0.35em] text-muted-foreground font-medium">Mizarstvo</p>
+                            <p className="text-lg font-bold uppercase tracking-tight">Pravi kot</p>
                         </div>
-                        <h2 className="font-bold text-lg leading-tight tracking-tight">MPK<br /><span className="text-muted-foreground font-normal text-sm">Dashboard</span></h2>
                     </div>
                     {navItems}
                 </div>
@@ -80,10 +84,11 @@ export function Sidebar({ username, role }: SidebarProps) {
             {/* Mobile Topbar (Visible on Mobile only) */}
             <div className="md:hidden flex items-center justify-between p-4 bg-card border-b border-border/50 sticky top-0 z-40 bg-background/80 backdrop-blur-md">
                 <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 bg-primary/20 text-primary rounded-lg flex items-center justify-center">
-                        <FolderKanban className="w-5 h-5" />
-                    </div>
-                    <h2 className="font-bold text-lg leading-tight tracking-tight">MPK</h2>
+                    <svg viewBox="0 0 32 32" className="w-7 h-7 text-primary shrink-0" aria-hidden="true">
+                        <path d="M5 27 L27 27 L5 5 Z" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+                        <rect x="5" y="21" width="6" height="6" fill="currentColor" />
+                    </svg>
+                    <h2 className="font-bold text-base uppercase leading-tight tracking-tight">Pravi kot</h2>
                 </div>
                 <button
                     onClick={() => setIsMobileMenuOpen(true)}
@@ -104,10 +109,14 @@ export function Sidebar({ username, role }: SidebarProps) {
                     >
                         <div className="flex items-center justify-between mb-10">
                             <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 bg-primary/20 text-primary rounded-xl flex items-center justify-center">
-                                    <FolderKanban className="w-6 h-6" />
+                                <svg viewBox="0 0 32 32" className="w-9 h-9 text-primary shrink-0" aria-hidden="true">
+                                    <path d="M5 27 L27 27 L5 5 Z" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+                                    <rect x="5" y="21" width="6" height="6" fill="currentColor" />
+                                </svg>
+                                <div className="leading-tight">
+                                    <p className="text-[10px] uppercase tracking-[0.35em] text-muted-foreground font-medium">Mizarstvo</p>
+                                    <p className="text-lg font-bold uppercase tracking-tight">Pravi kot</p>
                                 </div>
-                                <h2 className="font-bold text-lg leading-tight tracking-tight">MPK<br /><span className="text-muted-foreground font-normal text-sm">Dashboard</span></h2>
                             </div>
                             <button
                                 onClick={() => setIsMobileMenuOpen(false)}

@@ -14,6 +14,9 @@ Internal backoffice for Mizarstvo Pravi Kot: project finances, invoices with AI 
 
 ```bash
 npm install
+docker compose up -d   # local Postgres on port 5433
+npx prisma db push
+npm run import-finance # load the ledger from Merged_finance.xlsx
 npm run dev
 ```
 

@@ -180,8 +180,8 @@ export function BalanceChart({ data, augmentWithCF = false }: { data: Historical
                         <defs>
                             <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
                                 {/* Fallback colors just in case CSS vars fail inside SVG gradient, but Tailwind primary usually is available */}
-                                <stop offset="5%" stopColor="#d97706" stopOpacity={0.3} />
-                                <stop offset="95%" stopColor="#d97706" stopOpacity={0} />
+                                <stop offset="5%" stopColor="#fc5a11" stopOpacity={0.3} />
+                                <stop offset="95%" stopColor="#fc5a11" stopOpacity={0} />
                             </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border) / 0.5)" />
@@ -202,11 +202,11 @@ export function BalanceChart({ data, augmentWithCF = false }: { data: Historical
                         <Area
                             type="monotone"
                             dataKey="balance"
-                            stroke="#d97706" // Amber 600
+                            stroke="#fc5a11" // Amber 600
                             strokeWidth={3}
                             fillOpacity={1}
                             fill="url(#colorBalance)"
-                            activeDot={{ r: 6, fill: "#d97706", stroke: "hsl(var(--card))", strokeWidth: 2 }}
+                            activeDot={{ r: 6, fill: "#fc5a11", stroke: "hsl(var(--card))", strokeWidth: 2 }}
                         />
                     </AreaChart>
                 </ResponsiveContainer>

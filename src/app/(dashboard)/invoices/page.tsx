@@ -14,7 +14,7 @@ export default async function InvoicesPage() {
         <>
             <header className="mb-10 flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight mb-2 flex items-center gap-3">
+                    <h1 className="text-3xl font-medium uppercase tracking-tight mb-2 flex items-center gap-3">
                         <FileText className="w-8 h-8 text-primary" />
                         All Transactions
                     </h1>
@@ -22,7 +22,7 @@ export default async function InvoicesPage() {
                 </div>
                 <a
                     href="/api/export/accountant"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity shrink-0"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity shrink-0"
                 >
                     <Download className="w-4 h-4" />
                     Export for accountant

@@ -35,7 +35,7 @@ export default async function CFEarningsPage() {
 
                 <header className="mb-10 flex justify-between items-end">
                     <div>
-                        <h1 className="text-3xl font-bold tracking-tight mb-2 flex items-center gap-3">
+                        <h1 className="text-3xl font-medium uppercase tracking-tight mb-2 flex items-center gap-3">
                             <Wallet className="w-8 h-8 text-primary" />
                             Off-the-Books (CF)
                         </h1>

@@ -17,7 +17,7 @@ export default async function ProjectsPage() {
         <>
             <header className="mb-10 flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight mb-2 flex items-center gap-3">
+                    <h1 className="text-3xl font-medium uppercase tracking-tight mb-2 flex items-center gap-3">
                         <FolderKanban className="w-8 h-8 text-primary" />
                         Project Directory
                     </h1>

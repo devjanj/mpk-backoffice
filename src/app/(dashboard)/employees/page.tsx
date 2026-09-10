@@ -48,7 +48,7 @@ export default async function EmployeesPage() {
             <main className="flex-1 p-4 md:p-8 overflow-y-auto">
                 <header className="mb-10 flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
                     <div>
-                        <h1 className="text-3xl font-bold tracking-tight mb-2 flex items-center gap-3">
+                        <h1 className="text-3xl font-medium uppercase tracking-tight mb-2 flex items-center gap-3">
                             <Users className="w-8 h-8 text-primary" />
                             Employees Work Tracking
                         </h1>

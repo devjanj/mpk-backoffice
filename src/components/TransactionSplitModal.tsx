@@ -171,7 +171,7 @@ export function TransactionSplitModal({
                                 <div className="space-y-4">
                                     <div className="flex justify-between items-center mb-2">
                                         <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Project Allocations</h3>
-                                        <div className={`text-sm font-bold px-3 py-1 rounded-full ${remaining === 0 ? 'bg-emerald-500/10 text-emerald-500' : remaining < 0 ? 'bg-red-500/10 text-red-500' : 'bg-accent/10 text-accent'}`}>
+                                        <div className={`text-sm font-bold px-3 py-1 rounded-full ${remaining === 0 ? 'bg-emerald-500/10 text-emerald-500' : remaining < 0 ? 'bg-red-500/10 text-red-500' : 'bg-primary/10 text-primary'}`}>
                                             {remaining === 0 ? 'Perfectly Split' : remaining < 0 ? `Over by €${Math.abs(remaining).toFixed(2)}` : `€${remaining.toFixed(2)} Remaining`}
                                         </div>
                                     </div>

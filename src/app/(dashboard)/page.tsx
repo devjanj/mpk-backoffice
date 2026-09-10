@@ -40,7 +40,7 @@ export default async function DashboardPage() {
     <>
       <header className="mb-10 flex justify-between items-end">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight mb-2">Welcome back, Majster</h1>
+          <h1 className="text-3xl font-medium uppercase tracking-tight mb-2">Welcome back, Majster</h1>
           <p className="text-muted-foreground">Here is what is happening with your business today.</p>
         </div>
       </header>
