@@ -12,7 +12,8 @@
     "lint": "eslint",
     "postinstall": "prisma generate",
     "import-finance": "tsx scripts/import-finance.ts",
-    "deploy": "bash deploy/deploy.sh"
+    "deploy": "bash deploy/deploy.sh",
+    "sync-from-prod": "bash scripts/sync-from-prod.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.124.0",

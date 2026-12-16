@@ -30,6 +30,31 @@ function cookieFrom(res: Response): string | null {
     return m ? m[0] : null
 }
 
+export const COOKIE_HELP = 'MojMojster now protects its login with a CAPTCHA, so the app reuses your browser session instead: log in at mojmojster.net in your browser, open DevTools → Application → Cookies → mojmojster.net, copy the value of the "mojmojster" cookie, and set it as MOJMOJSTER_COOKIE on the server (then restart the app).'
+
+async function isSessionValid(cookie: string): Promise<boolean> {
+    const res = await fetch(`${BASE}/obrtnik/list_craftsmans_inquiries?inqtype=showNewInquiries`, {
+        headers: { 'User-Agent': UA, 'Cookie': cookie },
+        redirect: 'manual',
+    })
+    if (res.status !== 200) return false
+    const html = await res.text()
+    return html.includes('performLogout')
+}
+
+// Preferred auth: a session cookie captured from the user's own browser login.
+// The scripted login below stays as a fallback, but the site's CAPTCHA
+// (Cloudflare Turnstile, added Nov/Dec 2026) blocks it when enforced.
+async function getSessionCookie(): Promise<string> {
+    const configured = process.env.MOJMOJSTER_COOKIE?.trim()
+    if (configured) {
+        const cookie = configured.startsWith('mojmojster=') ? configured : `mojmojster=${configured}`
+        if (await isSessionValid(cookie)) return cookie
+        throw new Error(`MojMojster session cookie has expired. ${COOKIE_HELP}`)
+    }
+    return login()
+}
+
 async function login(): Promise<string> {
     const email = process.env.MOJMOJSTER_EMAIL
     const password = process.env.MOJMOJSTER_PASSWORD
@@ -66,6 +91,9 @@ async function login(): Promise<string> {
 
     const sessionCookie = cookieFrom(loginRes) || cookie
     const location = loginRes.headers.get('location') || ''
+    if (loginRes.status === 403) {
+        throw new Error(`MojMojster blocked the automated login (CAPTCHA). ${COOKIE_HELP}`)
+    }
     if (loginRes.status >= 400 || location.includes('/prijava')) {
         throw new Error('mojmojster login failed — check MOJMOJSTER_EMAIL / MOJMOJSTER_PASSWORD')
     }
@@ -165,7 +193,7 @@ export type SyncResult = {
 // Pulls the current "Novi projekti" list and upserts it into the Lead table.
 // New leads get their full description fetched (gently rate-limited).
 export async function syncMojmojsterLeads(maxPages = 3, maxDetails = 25): Promise<SyncResult> {
-    const cookie = await login()
+    const cookie = await getSessionCookie()
 
     const all: ScrapedLead[] = []
     for (let page = 0; page < maxPages; page++) {
