@@ -30,7 +30,7 @@ function cookieFrom(res: Response): string | null {
     return m ? m[0] : null
 }
 
-export const COOKIE_HELP = 'MojMojster now protects its login with a CAPTCHA, so the app reuses your browser session instead: log in at mojmojster.net in your browser, open DevTools → Application → Cookies → mojmojster.net, copy the value of the "mojmojster" cookie, and set it as MOJMOJSTER_COOKIE on the server (then restart the app).'
+export const COOKIE_HELP = 'MojMojster has blocked automated access to the inquiry list (CAPTCHA on login, plus sessions bound to the signed-in browser). Lead syncing is paused — check new inquiries directly on mojmojster.net, and existing leads below remain usable as an archive.'
 
 async function isSessionValid(cookie: string): Promise<boolean> {
     const res = await fetch(`${BASE}/obrtnik/list_craftsmans_inquiries?inqtype=showNewInquiries`, {
