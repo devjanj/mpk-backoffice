@@ -17,6 +17,7 @@ export async function POST(request: Request) {
         const formData = await request.formData()
         const id = formData.get('id')
         const file = formData.get('file')
+        const replaces = formData.get('replaces')
 
         if (typeof id !== 'string' || !id || !(file instanceof File) || file.size === 0) {
             return NextResponse.json({ error: 'A transaction id and a file are required' }, { status: 400 })
@@ -25,12 +26,12 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Only PDF, JPEG, PNG or WebP files can be attached' }, { status: 400 })
         }
 
-        const result = await attachDocument(id, file)
+        const result = await attachDocument(id, file, typeof replaces === 'string' && replaces ? replaces : undefined)
         if (result.status === 'not-found') {
             return NextResponse.json({ error: 'Transaction not found. Refresh the page and try again.' }, { status: 404 })
         }
-        if (result.status === 'already-attached') {
-            return NextResponse.json({ error: 'This transaction already has a document. Refresh the page to see it.' }, { status: 409 })
+        if (result.status === 'document-changed') {
+            return NextResponse.json({ error: 'The document on this transaction has changed in the meantime. Refresh the page and try again.' }, { status: 409 })
         }
 
         revalidatePath('/', 'layout')

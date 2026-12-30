@@ -583,7 +583,7 @@ function cellLinkText(value: any): string {
     return String(value ?? '')
 }
 
-function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef, onlyWithoutDocument = false): number {
+function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef): number {
     const isCF = rec.source === 'CF'
     const dateCol = isCF ? 3 : 1
     const descCol = isCF ? 4 : 3
@@ -591,28 +591,34 @@ function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef, onlyWithoutDoc
     const outcomeCol = isCF ? 6 : 5
     const linkCol = isCF ? 8 : 7
 
-    // Prefer the Drive link; other text in that column can repeat across rows
-    if (rec.fileLink && isDocumentLink(rec.fileLink)) {
-        for (let i = sheet.rowCount; i >= 1; i--) {
-            const link = cellLinkText(sheet.getRow(i).getCell(linkCol).value).trim()
-            if (link && (link === rec.fileLink || rec.fileLink.includes(link) || link.includes(rec.fileLink))) return i
-        }
-    }
-
-    // Fall back to matching the row's content
+    const linkOf = (i: number) => cellLinkText(sheet.getRow(i).getCell(linkCol).value).trim()
     const wantDate = cellDateTimestamp(rec.dateStr)
     const wantIncome = rec.income ?? 0
     const wantOutcome = Math.abs(rec.outcome ?? 0)
-    for (let i = sheet.rowCount; i >= 1; i--) {
+    const contentMatches = (i: number) => {
         const row = sheet.getRow(i)
-        if (String(row.getCell(descCol).value || '').trim() !== rec.description.trim()) continue
-        if (cellDateTimestamp(row.getCell(dateCol).value) !== wantDate) continue
-        if (Math.abs(cellNumber(row.getCell(incomeCol).value) - wantIncome) > 0.005) continue
-        if (Math.abs(Math.abs(cellNumber(row.getCell(outcomeCol).value)) - wantOutcome) > 0.005) continue
-        if (onlyWithoutDocument && isDocumentLink(cellLinkText(row.getCell(linkCol).value))) continue
-        return i
+        return String(row.getCell(descCol).value || '').trim() === rec.description.trim()
+            && cellDateTimestamp(row.getCell(dateCol).value) === wantDate
+            && Math.abs(cellNumber(row.getCell(incomeCol).value) - wantIncome) <= 0.005
+            && Math.abs(Math.abs(cellNumber(row.getCell(outcomeCol).value)) - wantOutcome) <= 0.005
     }
-    return -1
+
+    const rows: number[] = []
+    for (let i = sheet.rowCount; i >= 1; i--) rows.push(i)
+
+    // Prefer the Drive link; other text in that column can repeat across rows.
+    // Several rows may share one document, so then the content decides.
+    if (rec.fileLink && isDocumentLink(rec.fileLink)) {
+        const wanted = rec.fileLink
+        const linked = rows.filter(i => { const l = linkOf(i); return l !== '' && (wanted.includes(l) || l.includes(wanted)) })
+        if (linked.length === 1) return linked[0]
+        if (linked.length > 1) return linked.find(contentMatches) ?? -1
+        return rows.find(contentMatches) ?? -1
+    }
+
+    // Among identical rows, take the one that has no document either
+    const matching = rows.filter(contentMatches)
+    return matching.find(i => !isDocumentLink(linkOf(i))) ?? matching[0] ?? -1
 }
 
 async function loadWorkbookAndSheet(source: string): Promise<{ workbook: ExcelJS.Workbook, sheet: ExcelJS.Worksheet, spreadsheetId: string } | null> {
@@ -680,12 +686,12 @@ export async function updateTransactionInSheet(previous: SheetRowRef, updated: {
     return true
 }
 
-// Fills in the document link (and note) of a row that had no document yet.
+// Sets the document link (and note) of a row; `rec` describes it before the change.
 export async function setTransactionLinkInSheet(rec: SheetRowRef, link: string, notes: string): Promise<boolean> {
     const loaded = await loadWorkbookAndSheet(rec.source)
     if (!loaded) throw new Error('Could not open Merged_finance.xlsx')
 
-    const rowIndex = findSheetRow(loaded.sheet, { ...rec, fileLink: null }, true)
+    const rowIndex = findSheetRow(loaded.sheet, rec)
     if (rowIndex === -1) return false
 
     const isCF = rec.source === 'CF'

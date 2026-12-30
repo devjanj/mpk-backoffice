@@ -41,16 +41,27 @@ export async function uploadInvoiceDocument(file: File, dateStr: string, source:
             supportsAllDrives: true,
         })
     } catch (error) {
-        await deleteDriveFile(fileId)
+        await trashDriveFile(fileId)
         throw error
     }
     return { fileId, link }
 }
 
-export async function deleteDriveFile(fileId: string) {
+// The service account may trash files in the shared Drive but not delete them
+export async function trashDriveFile(fileId: string) {
     try {
-        await driveClient.files.delete({ fileId, supportsAllDrives: true })
+        await driveClient.files.update({ fileId, requestBody: { trashed: true }, supportsAllDrives: true })
     } catch (error: any) {
-        console.warn(`[Drive] Could not delete ${fileId}:`, error.message)
+        console.warn(`[Drive] Could not trash ${fileId}:`, error.message)
+    }
+}
+
+// True only for files in the app's own upload folder, not documents people keep elsewhere
+export async function isInUploadFolder(fileId: string): Promise<boolean> {
+    try {
+        const file = await driveClient.files.get({ fileId, fields: 'parents', supportsAllDrives: true })
+        return !!file.data.parents?.includes(process.env.GOOGLE_DRIVE_FOLDER_ID || '')
+    } catch {
+        return false
     }
 }

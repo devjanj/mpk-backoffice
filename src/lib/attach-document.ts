@@ -1,25 +1,26 @@
 import type { Transaction } from '@prisma/client'
 import prisma from '@/lib/prisma'
-import { deleteDriveFile, uploadInvoiceDocument } from '@/lib/google-drive'
+import { isInUploadFolder, trashDriveFile, uploadInvoiceDocument } from '@/lib/google-drive'
 import { setTransactionLinkInSheet } from '@/lib/google-sheets'
-import { isDocumentLink, notesAfterAttach } from '@/lib/document-link'
+import { driveFileId, isDocumentLink, notesAfterAttach } from '@/lib/document-link'
 
 export type AttachResult =
     | { status: 'attached', transaction: Transaction, warning: string | null }
     | { status: 'not-found' }
-    | { status: 'already-attached' }
+    | { status: 'document-changed' }
 
-// Uploads a document for a ledger row that has none and links it in the
-// database and in Merged_finance.xlsx.
-export async function attachDocument(legacyHash: string, file: File): Promise<AttachResult> {
-    // Identical rows share a hash, so take the one that still lacks a document
+// Uploads a document for a ledger row and links it in the database and in
+// Merged_finance.xlsx. `replaces` is the link the user saw and chose to replace;
+// without it, only a row that has no document is accepted.
+export async function attachDocument(legacyHash: string, file: File, replaces?: string): Promise<AttachResult> {
+    // Identical rows share a hash, so the current document tells them apart
     const matches = await prisma.transaction.findMany({ where: { legacyHash }, orderBy: { sortIndex: 'asc' } })
     if (matches.length === 0) return { status: 'not-found' }
-    const row = matches.find(r => !isDocumentLink(r.fileLink))
-    if (!row) return { status: 'already-attached' }
+    const row = matches.find(r => replaces ? r.fileLink === replaces : !isDocumentLink(r.fileLink))
+    if (!row) return { status: 'document-changed' }
 
     const { fileId, link } = await uploadInvoiceDocument(file, row.dateStr, row.source)
-    const notes = notesAfterAttach(row.notes, row.fileLink)
+    const notes = replaces ? row.notes : notesAfterAttach(row.notes, row.fileLink)
 
     let claimed = 0
     try {
@@ -29,12 +30,12 @@ export async function attachDocument(legacyHash: string, file: File): Promise<At
         })
         claimed = res.count
     } catch (error) {
-        await deleteDriveFile(fileId)
+        await trashDriveFile(fileId)
         throw error
     }
     if (claimed === 0) {
-        await deleteDriveFile(fileId)
-        return { status: 'already-attached' }
+        await trashDriveFile(fileId)
+        return { status: 'document-changed' }
     }
 
     let warning: string | null = null
@@ -50,5 +51,19 @@ export async function attachDocument(legacyHash: string, file: File): Promise<At
             .catch(error => console.error('[Attach Document] Could not flag row as unsynced:', error))
     }
 
+    if (replaces) await trashReplacedDocument(replaces)
+
     return { status: 'attached', transaction: { ...row, fileLink: link, notes }, warning }
+}
+
+// One document can cover several transactions, so it stays while any still use it
+async function trashReplacedDocument(link: string) {
+    const fileId = driveFileId(link)
+    if (!fileId) return
+    try {
+        const stillUsed = await prisma.transaction.count({ where: { fileLink: { contains: fileId } } })
+        if (stillUsed === 0 && await isInUploadFolder(fileId)) await trashDriveFile(fileId)
+    } catch (error) {
+        console.warn('[Attach Document] Replaced file was left in Drive:', error)
+    }
 }

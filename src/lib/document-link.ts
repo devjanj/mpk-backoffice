@@ -5,9 +5,13 @@ export function isDocumentLink(value: string | null | undefined): boolean {
 }
 
 // Handles both ".../file/d/<id>/view" and the older ".../open?id=<id>" links
-export function drivePreviewUrl(link: string | null | undefined): string | null {
+export function driveFileId(link: string | null | undefined): string | null {
     if (!link || !link.includes('drive.google.com')) return null
-    const id = link.match(/\/file\/d\/([\w-]+)/)?.[1] || link.match(/\/open\?(?:.*&)?id=([\w-]+)/)?.[1]
+    return link.match(/\/file\/d\/([\w-]+)/)?.[1] || link.match(/\/open\?(?:.*&)?id=([\w-]+)/)?.[1] || null
+}
+
+export function drivePreviewUrl(link: string | null | undefined): string | null {
+    const id = driveFileId(link)
     return id ? `https://drive.google.com/file/d/${id}/preview` : null
 }
 

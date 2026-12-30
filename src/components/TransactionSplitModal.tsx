@@ -12,7 +12,7 @@ import { drivePreviewUrl, isDocumentLink } from '@/lib/document-link'
 const DOCUMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
 
 // One window for everything about a transaction: edit its fields (including
-// which ledger it belongs to), attach a missing document, and allocate its cost
+// which ledger it belongs to), attach or replace its document, and allocate its cost
 // across projects.
 export function TransactionSplitModal({
     transaction,
@@ -186,6 +186,7 @@ export function TransactionSplitModal({
                 const formData = new FormData()
                 formData.append('id', transaction.id)
                 formData.append('file', file)
+                if (documentUrl) formData.append('replaces', documentUrl)
                 const res = await fetch('/api/invoice/attach', { method: 'POST', body: formData })
                 const json = await res.json()
                 if (!json.success || !json.data) {
@@ -362,22 +363,22 @@ export function TransactionSplitModal({
                                 </div>
 
                                 {/* ── Document ── */}
-                                {!documentUrl && (
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept={DOCUMENT_TYPES.join(',')}
+                                    className="hidden"
+                                    onChange={e => { selectFile(e.target.files?.[0]); e.target.value = '' }}
+                                />
+                                {!attached && (
                                     <div className="space-y-3 pt-6 border-t border-border/50">
                                         <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Document</h3>
-                                        <input
-                                            ref={fileInputRef}
-                                            type="file"
-                                            accept={DOCUMENT_TYPES.join(',')}
-                                            className="hidden"
-                                            onChange={e => { selectFile(e.target.files?.[0]); e.target.value = '' }}
-                                        />
                                         {file ? (
                                             <div className="flex items-center gap-3 bg-muted/30 p-3 rounded-2xl border border-border/50">
                                                 <FileText className="w-5 h-5 text-primary shrink-0" />
                                                 <div className="min-w-0 flex-1">
                                                     <p className="text-sm font-medium truncate">{file.name}</p>
-                                                    <p className="text-xs text-muted-foreground">Uploads when you save</p>
+                                                    <p className="text-xs text-muted-foreground">{documentUrl ? 'Replaces the current document when you save' : 'Uploads when you save'}</p>
                                                 </div>
                                                 <button
                                                     onClick={() => setFile(null)}
@@ -397,7 +398,7 @@ export function TransactionSplitModal({
                                                 className={`w-full py-5 border border-dashed rounded-2xl flex flex-col items-center gap-1.5 text-sm font-medium transition-all ${isDragging ? 'border-primary bg-primary/5 text-foreground' : 'border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground'}`}
                                             >
                                                 <UploadCloud className="w-5 h-5" />
-                                                Attach PDF or photo
+                                                {documentUrl ? 'Replace PDF or photo' : 'Attach PDF or photo'}
                                                 <span className="text-xs font-normal">Click to choose, or drop the file here</span>
                                             </button>
                                         )}
