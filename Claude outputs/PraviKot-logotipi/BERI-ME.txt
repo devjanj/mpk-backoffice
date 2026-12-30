@@ -1,0 +1,12 @@
+MIZARSTVO PRAVI KOT - LOGOTIPI
+
+1_prosojno-ozadje   SVG, PDF (vektor) in PNG brez ozadja
+2_z-ozadjem         10 barvnih kombinacij za vsako postavitev, SVG in PNG
+3_ikone             ikona za splet in aplikacijo: 512, 180 in 32 px
+4_stara-jantarna    logotip s prejsnjim jantarnim kvadratkom (#F7941D)
+
+Postavitve: vodoravni, pokoncni, slogan, napis, znak
+Barve: oranzna #FC5A11, crna #0F0F0F, svetla #F6F3F0, bela #FFFFFF
+
+Za splet uporabite SVG, za tiskarno PDF ali SVG, za Word in objave PNG.
+Datoteke so v RGB. Tiskarni povejte vrednost CMYK 0/76/100/0 za oranzno.
