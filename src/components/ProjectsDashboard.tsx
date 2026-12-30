@@ -86,6 +86,7 @@ export function ProjectsDashboard({ initialData }: { initialData: FinanceRow[] }
                     // Map CFRow properties to FinanceRow properties
                     const mappedCF: FinanceRow[] = cfAll.map((c: any) => ({
                         id: c.id,
+                        source: 'CF',
                         month: c.month,
                         projectNumber: c.projectNumber,
                         date: c.date,
@@ -381,6 +382,7 @@ export function ProjectsDashboard({ initialData }: { initialData: FinanceRow[] }
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 onSave={fetchSplits}
+                onSaved={(oldId, updated) => setCombinedData(prev => prev.map(r => r.id === oldId ? updated : r))}
             />
         </div>
     )

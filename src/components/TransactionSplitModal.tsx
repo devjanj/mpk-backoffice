@@ -1,14 +1,19 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { FinanceRow } from '@/lib/google-sheets'
-import { X, Plus, Trash2, ArrowRight, FileText, Loader2 } from 'lucide-react'
-import { parseEuropeanNumber } from '@/components/CFCacheManager'
+import { X, Plus, Trash2, ArrowRight, FileText, Loader2, UploadCloud } from 'lucide-react'
+import imageCompression from 'browser-image-compression'
+import { parseEuropeanNumber, patchCFCache } from '@/components/CFCacheManager'
+import { drivePreviewUrl, isDocumentLink } from '@/lib/document-link'
+
+const DOCUMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
 
 // One window for everything about a transaction: edit its fields (including
-// which ledger it belongs to) and allocate its cost across projects.
+// which ledger it belongs to), attach a missing document, and allocate its cost
+// across projects.
 export function TransactionSplitModal({
     transaction,
     existingSplits,
@@ -39,21 +44,25 @@ export function TransactionSplitModal({
     const [isSaving, setIsSaving] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
+    // ── Document ──
+    const [file, setFile] = useState<File | null>(null)
+    const [isDragging, setIsDragging] = useState(false)
+    // Set once an upload succeeds, so a retry after a later failure can't upload twice
+    const [attached, setAttached] = useState<{ fileLink: string, notes: string } | null>(null)
+    const fileInputRef = useRef<HTMLInputElement>(null)
+
     const maxAmount = Math.abs(parseEuropeanNumber(amount)) || 0
     const currentAllocated = splits.reduce((sum, s) => sum + (parseFloat(s.amount.replace(',', '.')) || 0), 0)
     const remaining = maxAmount - currentAllocated
 
-    const previewUrl = useMemo(() => {
-        if (!transaction?.transactionUrl) return null;
-        const url = transaction.transactionUrl;
-        if (url.includes('drive.google.com/file/d/')) {
-            const match = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-            if (match && match[1]) {
-                return `https://drive.google.com/file/d/${match[1]}/preview`;
-            }
-        }
-        return null;
-    }, [transaction?.transactionUrl]);
+    const documentUrl = attached?.fileLink || (isDocumentLink(transaction?.transactionUrl) ? transaction!.transactionUrl : '')
+    const previewUrl = drivePreviewUrl(documentUrl)
+
+    useEffect(() => {
+        setFile(null)
+        setAttached(null)
+        setIsDragging(false)
+    }, [isOpen, transaction?.id])
 
     // Initialize state when modal opens
     useEffect(() => {
@@ -125,6 +134,36 @@ export function TransactionSplitModal({
             || source !== origSource
     })()
 
+    const selectFile = async (picked: File | undefined) => {
+        if (!picked) return
+        if (!DOCUMENT_TYPES.includes(picked.type)) {
+            setError('Only PDF, JPEG, PNG or WebP files can be attached.')
+            return
+        }
+        setError(null)
+        if (picked.type.startsWith('image/')) {
+            try {
+                const compressed = await imageCompression(picked, { maxSizeMB: 2, maxWidthOrHeight: 2500, useWebWorker: true })
+                picked = new File([compressed], picked.name, { type: compressed.type })
+            } catch (e) {
+                console.error('Image compression failed, attaching the original:', e)
+            }
+        }
+        setFile(picked)
+    }
+
+    const publish = (updated: FinanceRow) => {
+        patchCFCache(transaction.id, updated)
+        if (onSaved) onSaved(transaction.id, updated)
+        else router.refresh()
+    }
+
+    // An upload that succeeded stays attached even if the rest wasn't saved
+    const handleClose = () => {
+        if (attached) publish({ ...transaction, transactionUrl: attached.fileLink, notes: attached.notes })
+        onClose()
+    }
+
     const handleSave = async () => {
         if (remaining < -0.01) {
             setError(`You have allocated €${Math.abs(remaining).toFixed(2)} MORE than the transaction amount. Please adjust.`)
@@ -139,9 +178,35 @@ export function TransactionSplitModal({
         setError(null)
         try {
             let finalId = transaction.id
-            let updatedRow: FinanceRow = { ...transaction }
+            let doc = attached
 
-            // 1. Save the transaction details if they changed
+            // 1. Upload the document first: it doesn't change the row's id, so a
+            //    failure here leaves everything as it was
+            if (file && !doc) {
+                const formData = new FormData()
+                formData.append('id', transaction.id)
+                formData.append('file', file)
+                const res = await fetch('/api/invoice/attach', { method: 'POST', body: formData })
+                const json = await res.json()
+                if (!json.success || !json.data) {
+                    setError(json.error || 'Failed to attach the document')
+                    setIsSaving(false)
+                    return
+                }
+                if (json.warning) alert(json.warning)
+                doc = json.data as { fileLink: string, notes: string }
+                setAttached(doc)
+                setFile(null)
+            }
+
+            // Attaching can move text from the link field into the note; keep that
+            // unless the note was edited here
+            const finalNotes = doc && notes === (transaction.notes || '') ? doc.notes : notes
+            let updatedRow: FinanceRow = doc
+                ? { ...transaction, transactionUrl: doc.fileLink, notes: finalNotes }
+                : { ...transaction }
+
+            // 2. Save the transaction details if they changed
             if (detailsChanged) {
                 const res = await fetch('/api/invoice/update', {
                     method: 'POST',
@@ -154,7 +219,7 @@ export function TransactionSplitModal({
                         description,
                         transactionType,
                         amount,
-                        notes,
+                        notes: finalNotes,
                     })
                 })
                 const json = await res.json()
@@ -175,12 +240,12 @@ export function TransactionSplitModal({
                     income: json.data.income,
                     outcome: json.data.outcome,
                     currentBalance: transaction.currentBalance,
-                    transactionUrl: transaction.transactionUrl,
+                    transactionUrl: updatedRow.transactionUrl,
                     notes: json.data.notes,
                 }
             }
 
-            // 2. Save the project allocations under the (possibly re-keyed) row id
+            // 3. Save the project allocations under the (possibly re-keyed) row id
             const validSplits = splits.filter(sp => sp.projectNumber && sp.amount).map(sp => ({
                 projectNumber: sp.projectNumber,
                 amount: parseFloat(sp.amount.replace(',', '.')),
@@ -198,10 +263,7 @@ export function TransactionSplitModal({
                 })
             }
 
-            if (detailsChanged) {
-                if (onSaved) onSaved(transaction.id, updatedRow)
-                else router.refresh()
-            }
+            if (detailsChanged || doc) publish(updatedRow)
             onSave() // refresh splits in the parent
             onClose()
         } catch (e) {
@@ -232,7 +294,7 @@ export function TransactionSplitModal({
                             <h2 className="text-xl font-bold">Transaction</h2>
                             <p className="text-sm text-muted-foreground mt-1">Edit the details and allocate costs across projects.</p>
                         </div>
-                        <button onClick={onClose} className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-full transition-colors">
+                        <button onClick={handleClose} className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-full transition-colors">
                             <X className="w-5 h-5" />
                         </button>
                     </div>
@@ -298,6 +360,49 @@ export function TransactionSplitModal({
                                         <input value={notes} onChange={e => setNotes(e.target.value)} className={inputClass} />
                                     </div>
                                 </div>
+
+                                {/* ── Document ── */}
+                                {!documentUrl && (
+                                    <div className="space-y-3 pt-6 border-t border-border/50">
+                                        <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Document</h3>
+                                        <input
+                                            ref={fileInputRef}
+                                            type="file"
+                                            accept={DOCUMENT_TYPES.join(',')}
+                                            className="hidden"
+                                            onChange={e => { selectFile(e.target.files?.[0]); e.target.value = '' }}
+                                        />
+                                        {file ? (
+                                            <div className="flex items-center gap-3 bg-muted/30 p-3 rounded-2xl border border-border/50">
+                                                <FileText className="w-5 h-5 text-primary shrink-0" />
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-sm font-medium truncate">{file.name}</p>
+                                                    <p className="text-xs text-muted-foreground">Uploads when you save</p>
+                                                </div>
+                                                <button
+                                                    onClick={() => setFile(null)}
+                                                    disabled={isSaving}
+                                                    title="Remove file"
+                                                    className="p-2 text-red-500 hover:bg-red-500/10 rounded-xl transition-colors disabled:opacity-30"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <button
+                                                onClick={() => fileInputRef.current?.click()}
+                                                onDragOver={e => { e.preventDefault(); setIsDragging(true) }}
+                                                onDragLeave={() => setIsDragging(false)}
+                                                onDrop={e => { e.preventDefault(); setIsDragging(false); selectFile(e.dataTransfer.files?.[0]) }}
+                                                className={`w-full py-5 border border-dashed rounded-2xl flex flex-col items-center gap-1.5 text-sm font-medium transition-all ${isDragging ? 'border-primary bg-primary/5 text-foreground' : 'border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground'}`}
+                                            >
+                                                <UploadCloud className="w-5 h-5" />
+                                                Attach PDF or photo
+                                                <span className="text-xs font-normal">Click to choose, or drop the file here</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
 
                                 {/* ── Project allocations ── */}
                                 <div className="space-y-4 pt-2 border-t border-border/50">
@@ -369,7 +474,7 @@ export function TransactionSplitModal({
 
                             <div className="p-6 border-t border-border/50 bg-muted/10 flex justify-end gap-3 shrink-0">
                                 <button
-                                    onClick={onClose}
+                                    onClick={handleClose}
                                     className="px-6 py-2.5 rounded-full font-medium text-muted-foreground hover:bg-muted transition-colors"
                                 >
                                     Cancel
@@ -393,7 +498,7 @@ export function TransactionSplitModal({
                                     <span className="text-sm font-semibold text-muted-foreground flex items-center gap-2">
                                         <FileText className="w-4 h-4" /> Attached Document
                                     </span>
-                                    <a href={transaction?.transactionUrl} target="_blank" rel="noreferrer" className="text-xs text-primary hover:underline flex items-center gap-1">
+                                    <a href={documentUrl} target="_blank" rel="noreferrer" className="text-xs text-primary hover:underline flex items-center gap-1">
                                         Open in new tab <ArrowRight className="w-3 h-3" />
                                     </a>
                                 </div>

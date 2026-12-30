@@ -5,38 +5,10 @@ import { FinanceRow } from '@/lib/google-sheets'
 import { useRouter } from 'next/navigation'
 import { FileText, Search, Link as LinkIcon, ChevronLeft, ChevronRight, ArrowUpDown, Split, Trash2, Plus } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { parseEuropeanNumber } from '@/components/CFCacheManager'
+import { parseEuropeanNumber, patchCFCache } from '@/components/CFCacheManager'
 import { TransactionSplitModal } from '@/components/TransactionSplitModal'
 import { AddInvoiceModal } from '@/components/AddInvoiceModal'
-
-// The CF rows shown here are merged from the localStorage cache the dashboard
-// maintains; keep that cache consistent after inline edits and deletes.
-function patchCFCache(oldId: string, updated: FinanceRow | null) {
-    try {
-        const cfAllStr = localStorage.getItem('cf_all_data')
-        if (!cfAllStr) return
-        let cfAll = JSON.parse(cfAllStr)
-        if (!Array.isArray(cfAll)) return
-        if (updated === null) {
-            cfAll = cfAll.filter((c: any) => c.id !== oldId)
-        } else {
-            cfAll = cfAll.map((c: any) => c.id === oldId ? {
-                ...c,
-                id: updated.id,
-                month: updated.month,
-                projectNumber: updated.projectNumber,
-                date: updated.date,
-                description: updated.description,
-                income: updated.income,
-                outcome: updated.outcome,
-                note: updated.notes,
-            } : c)
-        }
-        localStorage.setItem('cf_all_data', JSON.stringify(cfAll))
-    } catch (e) {
-        console.error('Failed to patch CF cache', e)
-    }
-}
+import { isDocumentLink } from '@/lib/document-link'
 
 export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }) {
     const [combinedData, setCombinedData] = useState<FinanceRow[]>(initialData.map(r => ({ ...r, source: r.source || 'BANK' })))
@@ -278,7 +250,7 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                                                 >
                                                     <Trash2 className="w-4 h-4" />
                                                 </button>
-                                                {tx.transactionUrl ? (
+                                                {isDocumentLink(tx.transactionUrl) ? (
                                                     <a href={tx.transactionUrl} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 bg-primary/10 p-2 rounded-lg inline-flex transition-transform flex items-center gap-1 hover:scale-105" title="View Document">
                                                         Link <LinkIcon className="w-3 h-3" />
                                                     </a>
@@ -327,7 +299,6 @@ export function InvoicesDashboard({ initialData }: { initialData: FinanceRow[] }
                 onSave={fetchSplits}
                 onSaved={(oldId, updated) => {
                     setCombinedData(prev => prev.map(r => r.id === oldId ? updated : r))
-                    patchCFCache(oldId, updated)
                 }}
             />
 

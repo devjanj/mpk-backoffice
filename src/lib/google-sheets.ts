@@ -5,6 +5,7 @@ import prisma from '@/lib/prisma'
 import ExcelJS from 'exceljs'
 import { Readable } from 'stream'
 import { parseEuropeanNumberHelper, formatEuropeanNumberHelper } from './xml-parser'
+import { isDocumentLink } from './document-link'
 
 function formatMonthLabel(m: string): string {
     if (!m) return m
@@ -217,6 +218,7 @@ export async function getFinanceDashboardMetrics() {
 
 export type CFRow = {
     id: string;
+    source: string;
     month: string;
     projectNumber: string;
     date: string;
@@ -237,6 +239,7 @@ export async function syncCFSheet(): Promise<{ success: boolean; data?: CFRow[];
 
         const data: CFRow[] = records.map(r => ({
             id: r.legacyHash,
+            source: 'CF',
             month: r.monthLabel,
             projectNumber: r.projectNumber,
             date: r.dateStr,
@@ -559,6 +562,11 @@ type SheetRowRef = {
 
 function cellDateTimestamp(value: any): number {
     if (value instanceof Date) return new Date(value.getFullYear(), value.getMonth(), value.getDate()).valueOf()
+    // The CF tab keeps many dates as unformatted Excel serials (45800 = 23.5.2025)
+    if (typeof value === 'number' && value > 40000) {
+        const d = new Date((value - 25569) * 86400 * 1000)
+        return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).valueOf()
+    }
     const parts = String(value || '').trim().split('.')
     if (parts.length === 3) return new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])).valueOf()
     return 0
@@ -570,7 +578,12 @@ function cellNumber(value: any): number {
     return parseEuropeanNumberHelper(String(value ?? ''))
 }
 
-function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef): number {
+function cellLinkText(value: any): string {
+    if (value && typeof value === 'object' && 'hyperlink' in value) return String(value.hyperlink || '')
+    return String(value ?? '')
+}
+
+function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef, onlyWithoutDocument = false): number {
     const isCF = rec.source === 'CF'
     const dateCol = isCF ? 3 : 1
     const descCol = isCF ? 4 : 3
@@ -578,10 +591,10 @@ function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef): number {
     const outcomeCol = isCF ? 6 : 5
     const linkCol = isCF ? 8 : 7
 
-    // Prefer the unambiguous Drive-link match
-    if (rec.fileLink) {
+    // Prefer the Drive link; other text in that column can repeat across rows
+    if (rec.fileLink && isDocumentLink(rec.fileLink)) {
         for (let i = sheet.rowCount; i >= 1; i--) {
-            const link = String(sheet.getRow(i).getCell(linkCol).value || '').trim()
+            const link = cellLinkText(sheet.getRow(i).getCell(linkCol).value).trim()
             if (link && (link === rec.fileLink || rec.fileLink.includes(link) || link.includes(rec.fileLink))) return i
         }
     }
@@ -596,6 +609,7 @@ function findSheetRow(sheet: ExcelJS.Worksheet, rec: SheetRowRef): number {
         if (cellDateTimestamp(row.getCell(dateCol).value) !== wantDate) continue
         if (Math.abs(cellNumber(row.getCell(incomeCol).value) - wantIncome) > 0.005) continue
         if (Math.abs(Math.abs(cellNumber(row.getCell(outcomeCol).value)) - wantOutcome) > 0.005) continue
+        if (onlyWithoutDocument && isDocumentLink(cellLinkText(row.getCell(linkCol).value))) continue
         return i
     }
     return -1
@@ -661,6 +675,23 @@ export async function updateTransactionInSheet(previous: SheetRowRef, updated: {
         row.getCell(5).value = updated.outcome
         row.getCell(8).value = updated.notes || ''
     }
+
+    await saveWorkbook(loaded.workbook, loaded.spreadsheetId)
+    return true
+}
+
+// Fills in the document link (and note) of a row that had no document yet.
+export async function setTransactionLinkInSheet(rec: SheetRowRef, link: string, notes: string): Promise<boolean> {
+    const loaded = await loadWorkbookAndSheet(rec.source)
+    if (!loaded) throw new Error('Could not open Merged_finance.xlsx')
+
+    const rowIndex = findSheetRow(loaded.sheet, { ...rec, fileLink: null }, true)
+    if (rowIndex === -1) return false
+
+    const isCF = rec.source === 'CF'
+    const row = loaded.sheet.getRow(rowIndex)
+    row.getCell(isCF ? 8 : 7).value = link
+    row.getCell(isCF ? 9 : 8).value = notes
 
     await saveWorkbook(loaded.workbook, loaded.spreadsheetId)
     return true

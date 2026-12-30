@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import { driveClient } from '@/lib/google'
+import { uploadInvoiceDocument } from '@/lib/google-drive'
 import { appendInvoiceToSheet } from '@/lib/google-sheets'
 import { insertTransaction, markTransactionSheetSynced } from '@/lib/transactions'
-import { Readable } from 'stream'
 import { parseEuropeanNumberHelper } from '@/lib/xml-parser'
 
 export const maxDuration = 60; // Extend Vercel timeout limit to 60 seconds
@@ -25,76 +24,15 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: 'Missing required invoice fields' }, { status: 400 })
         }
 
-        let driveFileId = null
-        let driveFileLink = null
+        let driveFileId: string | null = null
+        let driveFileLink: string | null = null
 
         // 1. Upload File to Google Drive if present
         if (file) {
-            const arrayBuffer = await file.arrayBuffer()
-            const buffer = Buffer.from(arrayBuffer)
-
-            // Convert Buffer to a Readable stream for Googleapi ingestion
-            const stream = new Readable()
-            stream.push(buffer)
-            stream.push(null)
-
-            const driveFolderId = process.env.GOOGLE_DRIVE_FOLDER_ID
-
-            if (!driveFolderId) {
-                return NextResponse.json({ error: 'Google Drive folder ID not configured in .env' }, { status: 500 })
-            }
-
-            console.log(`[Invoice Save] Uploading ${file.name} to Google Drive folder: ${driveFolderId}`)
-
-            // Format YYYY_MM_DD from DD.MM.YYYY
-            let year = 'YYYY', month = 'MM', day = 'DD'
-            if (date) {
-                const parts = date.split('.')
-                if (parts.length === 3) {
-                    day = parts[0].padStart(2, '0')
-                    month = parts[1].padStart(2, '0')
-                    year = parts[2]
-                }
-            }
-
-            // Generate filename: 2026_02_18_JAF-MPK_BANK.pdf
-            const extensionMatch = file.name.match(/\.[^/.]+$/)
-            const extension = extensionMatch ? extensionMatch[0] : ''
-            const baseName = file.name.replace(/\.[^/.]+$/, '')
-
-            // Remove invalid drive characters just in case
-            const safeBaseName = baseName.replace(/[/\\?%*:|"<>]/g, '-')
-            const newFileName = `${year}_${month}_${day}_${safeBaseName}_${source}${extension}`
-
-            const uploadedFile = await driveClient.files.create({
-                requestBody: {
-                    name: newFileName,
-                    parents: [driveFolderId], // Put it in the main finance folder for now. User can organize later.
-                },
-                media: {
-                    mimeType: file.type,
-                    body: stream
-                },
-                fields: 'id, webViewLink, webContentLink',
-                supportsAllDrives: true
-            })
-
-            driveFileId = uploadedFile.data.id
-            driveFileLink = uploadedFile.data.webViewLink
-
+            const uploaded = await uploadInvoiceDocument(file, date, source)
+            driveFileId = uploaded.fileId
+            driveFileLink = uploaded.link
             console.log(`[Invoice Save] Upload successful! Drive ID: ${driveFileId}`)
-
-            // Set public permissions so the user can click the link and view it instantly without logging in
-            if (driveFileId) {
-                await driveClient.permissions.create({
-                    fileId: driveFileId,
-                    requestBody: {
-                        role: 'reader',
-                        type: 'anyone',
-                    },
-                    supportsAllDrives: true
-                })
-            }
         }
 
         // 2. Parse Numeric Values dynamically depending on Income vs Outcome

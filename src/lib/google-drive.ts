@@ -1,46 +1,56 @@
-'use server'
-
+import { Readable } from 'stream'
 import { driveClient } from '@/lib/google'
 
-const DRIVE_FOLDER_ID = process.env.GOOGLE_DRIVE_FOLDER_ID
+// Archives an invoice document in the shared Drive as YYYY_MM_DD_name_SOURCE.ext,
+// readable by anyone with the link so ledger links open without a Google login.
+export async function uploadInvoiceDocument(file: File, dateStr: string, source: string): Promise<{ fileId: string, link: string }> {
+    const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID
+    if (!folderId) throw new Error('Google Drive folder ID not configured in .env')
 
-export async function uploadInvoiceToDrive(fileBuffer: Buffer, fileName: string, mimeType: string) {
-    if (!DRIVE_FOLDER_ID) throw new Error('GOOGLE_DRIVE_FOLDER_ID is missing from environment variables')
+    let year = 'YYYY', month = 'MM', day = 'DD'
+    const parts = (dateStr || '').split('.')
+    if (parts.length === 3) {
+        day = parts[0].padStart(2, '0')
+        month = parts[1].padStart(2, '0')
+        year = parts[2]
+    }
+    const extension = file.name.match(/\.[^/.]+$/)?.[0] || ''
+    const safeBaseName = file.name.replace(/\.[^/.]+$/, '').replace(/[/\\?%*:|"<>]/g, '-')
+
+    const uploaded = await driveClient.files.create({
+        requestBody: {
+            name: `${year}_${month}_${day}_${safeBaseName}_${source}${extension}`,
+            parents: [folderId],
+        },
+        media: {
+            mimeType: file.type || 'application/octet-stream',
+            body: Readable.from(Buffer.from(await file.arrayBuffer())),
+        },
+        fields: 'id, webViewLink',
+        supportsAllDrives: true,
+    })
+
+    const fileId = uploaded.data.id
+    const link = uploaded.data.webViewLink
+    if (!fileId || !link) throw new Error('Google Drive did not return a link for the uploaded file')
 
     try {
-        // 1. Upload the file to Google Drive
-        const response = await driveClient.files.create({
-            requestBody: {
-                name: fileName,
-                parents: [DRIVE_FOLDER_ID],
-            },
-            media: {
-                mimeType: mimeType,
-                body: fileBuffer,
-            },
-            fields: 'id, webViewLink, webContentLink',
-        });
-
-        const fileId = response.data.id;
-
-        if (!fileId) throw new Error('Failed to retrieve file ID from Google Drive')
-
-        // 2. Make the file accessible to anyone with the link (or keep it restricted if you prefer)
         await driveClient.permissions.create({
-            fileId: fileId,
-            requestBody: {
-                role: 'reader',
-                type: 'anyone',
-            },
-        });
-
-        return {
-            success: true,
-            fileId: fileId,
-            webViewLink: response.data.webViewLink,
-        };
+            fileId,
+            requestBody: { role: 'reader', type: 'anyone' },
+            supportsAllDrives: true,
+        })
     } catch (error) {
-        console.error('Error uploading file to Google Drive:', error);
-        return { success: false, error: 'Failed to upload invoice to Drive' };
+        await deleteDriveFile(fileId)
+        throw error
+    }
+    return { fileId, link }
+}
+
+export async function deleteDriveFile(fileId: string) {
+    try {
+        await driveClient.files.delete({ fileId, supportsAllDrives: true })
+    } catch (error: any) {
+        console.warn(`[Drive] Could not delete ${fileId}:`, error.message)
     }
 }
